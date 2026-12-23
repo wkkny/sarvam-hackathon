@@ -1,10 +1,13 @@
 import AppKit
+import Carbon.HIToolbox
 import KeyboardShortcuts
 import VoxCore
 
 /// What the user holds to talk: a combination such as ⌃⌥Space, or modifier keys on their own such as right ⌥.
 enum TalkShortcut: Codable, Equatable {
     case combination(KeyboardShortcuts.Shortcut)
+    /// A combination that also has fn, such as fn Space. `KeyboardShortcuts` leaves fn out.
+    case fnCombination(KeyboardShortcuts.Shortcut)
     case modifiers(Set<ModifierKey>)
 
     static let standard = TalkShortcut.combination(.init(.space, modifiers: [.control, .option]))
@@ -18,8 +21,9 @@ enum TalkShortcut: Codable, Equatable {
     /// One label per key, in the order macOS writes them.
     var keycaps: [String] {
         switch self {
-        case .combination(let shortcut):
-            let modifiers = Self.symbols(shortcut.modifiers)
+        case .combination(let shortcut), .fnCombination(let shortcut):
+            var modifiers = Self.symbols(shortcut.modifiers)
+            if case .fnCombination = self { modifiers.insert("fn", at: 0) }
             let name = shortcut.description.drop { "⌃⌥⇧⌘".contains($0) }
             return modifiers + [name.isEmpty ? "?" : String(name).capitalized]
         case .modifiers(let keys):
@@ -34,6 +38,7 @@ enum TalkShortcut: Codable, Equatable {
     var flags: NSEvent.ModifierFlags {
         switch self {
         case .combination(let shortcut): shortcut.modifiers
+        case .fnCombination(let shortcut): shortcut.modifiers.union(.function)
         case .modifiers(let keys):
             keys.reduce(into: []) { flags, key in
                 switch key {
@@ -69,6 +74,7 @@ final class TalkTrigger {
 
     private(set) var shortcut = TalkShortcut.saved
     private var watcher: Task<Void, Never>?
+    private var fnHotKey: FnHotKey?
 
     init() {
         KeyboardShortcuts.onKeyDown(for: .talk) { [weak self] in self?.onDown() }
@@ -84,6 +90,7 @@ final class TalkTrigger {
 
     func pause() {
         watcher?.cancel()
+        fnHotKey = nil
         KeyboardShortcuts.setShortcut(nil, for: .talk)
     }
 
@@ -91,14 +98,16 @@ final class TalkTrigger {
         pause()
         switch shortcut {
         case .combination(let combination): KeyboardShortcuts.setShortcut(combination, for: .talk)
+        case .fnCombination(let combination):
+            fnHotKey = FnHotKey(combination, onDown: { [weak self] in self?.onDown() }, onUp: { [weak self] in self?.onUp() })
         case .modifiers(let keys): watch(keys)
         }
     }
 
     /// False once any modifier in a combination is released. macOS can miss the key-up in that case.
     var modifiersHeld: Bool {
-        guard case .combination(let combination) = shortcut else { return true }
-        return NSEvent.modifierFlags.isSuperset(of: combination.modifiers)
+        if case .modifiers = shortcut { return true }
+        return NSEvent.modifierFlags.isSuperset(of: shortcut.flags)
     }
 
     /// macOS cannot register modifiers alone as a shortcut, and event monitors need the Accessibility permission.
@@ -127,6 +136,43 @@ final class TalkTrigger {
         [CGEventType.keyDown, .leftMouseDown, .rightMouseDown].reduce(0) {
             $0 &+ CGEventSource.counterForEventType(.combinedSessionState, eventType: $1)
         }
+    }
+}
+
+/// Registers a combination that includes fn. macOS then keeps the key from other apps, as with any shortcut.
+private final class FnHotKey {
+    static let mask = UInt32(kEventKeyModifierFnMask)
+    private static let signature: OSType = 0x566F_7846
+    private static weak var current: FnHotKey?
+    private static var handler: EventHandlerRef?
+
+    private let onDown: () -> Void, onUp: () -> Void
+    private var hotKey: EventHotKeyRef?
+
+    init(_ shortcut: KeyboardShortcuts.Shortcut, onDown: @escaping () -> Void, onUp: @escaping () -> Void) {
+        (self.onDown, self.onUp) = (onDown, onUp)
+        Self.installHandler()
+        Self.current = self
+        RegisterEventHotKey(UInt32(shortcut.carbonKeyCode), UInt32(shortcut.carbonModifiers) | Self.mask,
+                            EventHotKeyID(signature: Self.signature, id: 1), GetEventDispatcherTarget(), 0, &hotKey)
+    }
+
+    isolated deinit { if let hotKey { UnregisterEventHotKey(hotKey) } }
+
+    private static func installHandler() {
+        guard handler == nil else { return }
+        let types = [kEventHotKeyPressed, kEventHotKeyReleased].map { EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32($0)) }
+        InstallEventHandler(GetEventDispatcherTarget(), { _, event, _ in
+            var id = EventHotKeyID()
+            GetEventParameter(event, UInt32(kEventParamDirectObject), UInt32(typeEventHotKeyID), nil, MemoryLayout<EventHotKeyID>.size, nil, &id)
+            let isDown = GetEventKind(event) == UInt32(kEventHotKeyPressed)
+            // Hot key events arrive on the main thread.
+            return MainActor.assumeIsolated {
+                guard id.signature == FnHotKey.signature, let current = FnHotKey.current else { return OSStatus(eventNotHandledErr) }
+                isDown ? current.onDown() : current.onUp()
+                return noErr
+            }
+        }, types.count, types, nil, &handler)
     }
 }
 

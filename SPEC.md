@@ -67,7 +67,7 @@ Deleting files, sending messages, shell commands, wake word, searching inside do
 
 Rules:
 
-- Default shortcut: `Control + Option + Space`. `Option + Space` clashes with common launchers.
+- Default shortcut: `Control + Option + Space`. `Option + Space` clashes with common launchers. Combinations can include `fn`, such as `fn Space`; `KeyboardShortcuts` drops `fn`, so Vox registers those itself. While the user is choosing, a key that is down but never arrives has been taken by another app, and Vox says so.
 - **Changing it:** the user holds the keys they want and lets go. Vox shows the keys live, refuses ones used for typing or by macOS, then asks the user to hold them once to prove they work.
 - **Modifier-only shortcuts** such as right Option or fn are allowed. Vox reads key state 40 times a second, only when such a shortcut is set, because macOS cannot register modifiers alone and event monitors need the Accessibility permission. The hold must last 120 ms, and pressing any other key cancels it.
 - Releasing any key in the shortcut ends the recording. While recording, also poll `NSEvent.modifierFlags`, in case the key-up event is missed when a modifier is released first. The overlay has a Stop button as a backup.
@@ -114,7 +114,7 @@ Both use a non-activating panel, so the current app stays in front. Passive prom
 | History | Past commands with result and time, search, run again, clear |
 | Later | Items saved with "Baad mein yaad dilana" |
 | Words | The user's words, short forms and suggestions |
-| Settings | API key, shortcut, app language, answer language, pill position, Dock icon, history on or off |
+| Settings | API key, shortcut, app language, answer language, microphone, spoken answers, pill position, Dock icon, history on or off |
 
 The look, and the reasons for it, are in [design.md](design.md).
 
@@ -197,8 +197,8 @@ One Swift package with three targets:
 | Language and UI | Swift 6, SwiftUI `MenuBarExtra` |
 | Overlay | Non-activating AppKit `NSPanel` |
 | Shortcut | [KeyboardShortcuts](https://github.com/sindresorhus/KeyboardShortcuts) |
-| Audio input | `AVAudioEngine`, converted to 16 kHz mono 16-bit PCM. Prepared in advance, started off the main thread at key down |
-| Audio output | `AVAudioPlayerNode`, fed PCM as it arrives |
+| Audio input | `AVCaptureSession`, giving 16 kHz mono 16-bit PCM. Prepared in advance, started off the main thread at key down. Not `AVAudioEngine`: with Bluetooth earbuds it stopped itself 0.1 s into every recording, and it took about 250 ms to give its first audio, against 70 ms (built-in microphone, 23 Dec) |
+| Audio output | An audio queue (`AudioQueueNewOutput`), fed PCM as it arrives. Not `AVAudioEngine`: Bluetooth earbuds leave call mode about 2 s after a recording, which stopped the engine and dropped the rest of the answer. With earbuds, an 8 s clip stopped after 2.2 s; now all of it plays (23 Dec) |
 | Network | `URLSession`, `URLSessionWebSocketTask` |
 | Files | Spotlight through `NSMetadataQuery` |
 | Opening things | `NSWorkspace`, behind the safe-opening rules |
@@ -208,6 +208,8 @@ One Swift package with three targets:
 Minimum macOS: 14. The app is not sandboxed. No backend.
 
 Rebuild the audio setup when the input device changes, for example when AirPods connect. Never keep the microphone running between commands.
+
+The user can pick a microphone in Settings. The default, Auto, uses the one chosen in macOS, with one exception: if that is on Bluetooth earbuds, record with the Mac's own microphone instead. Earbuds switch to call mode while their microphone is on, and switch back about 2 s later, in the middle of the answer. Their sound changes noticeably each time. Someone far from the Mac can pick the earbuds. If the picked microphone is not connected, use Auto. With the lid closed, Auto uses the earbuds, because the Mac's microphone is off.
 
 ### Packaging and signing
 

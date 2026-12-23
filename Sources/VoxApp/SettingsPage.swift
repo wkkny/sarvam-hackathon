@@ -35,6 +35,10 @@ struct SettingsPage: View {
             ControlRow(name: L("Answer language"), detail: L("Questions in English get English answers.")) {
                 Dropdown(name: L("Answer language"), options: AnswerLanguage.allCases.map { ($0, $0 == .spoken ? L("Auto-detect") : $0.title) }, selection: $language)
             }
+            ControlRow(name: L("Microphone"), detail: L("Auto avoids Bluetooth earbuds, so they keep sounding clear.")) {
+                Dropdown(name: L("Microphone"), options: Microphone.shared.options, selection: Bindable(Microphone.shared).picked)
+            }
+            .task { await Microphone.shared.watch() }
             ControlRow(name: L("Speak answers"), detail: L("When you ask out loud.")) {
                 Toggle(L("Speak answers"), isOn: $speaksAnswers).labelsHidden().toggleStyle(VoxSwitch())
             }

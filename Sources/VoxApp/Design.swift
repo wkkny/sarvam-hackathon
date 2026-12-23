@@ -321,7 +321,7 @@ struct Dropdown<Value: Hashable>: View {
             .pickerStyle(.inline).labelsHidden()
         } label: {
             HStack {
-                Text(options.first { $0.0 == selection }?.1 ?? "").font(Typeface.sans.font(14))
+                Text(options.first { $0.0 == selection }?.1 ?? "").font(Typeface.sans.font(14)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 8)
                 Icon(name: "chevron.up.chevron.down", size: 10).foregroundStyle(Color.quiet)
             }

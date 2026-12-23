@@ -32,7 +32,10 @@ public struct Transcriber: Sendable {
             }
             feed.finish()
             try Task.checkCancellation()
-            guard Loudness.hasSpeech(recording) else { throw VoxError.noSpeech }
+            guard Loudness.hasSpeech(recording) else {
+                NSLog("Vox: no speech in %.1f s of audio", Double(recording.count) / Double(Self.sampleRate * 2))
+                throw VoxError.noSpeech
+            }
 
             let deadline = Task {
                 try await Task.sleep(for: .seconds(3))

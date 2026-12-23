@@ -19,7 +19,11 @@ final class ShortcutSetup {
     @ObservationIgnored private var monitor: Any?
     @ObservationIgnored private var pressed: Set<ModifierKey> = []
     @ObservationIgnored private var most: Set<ModifierKey> = []
-    @ObservationIgnored private var combination: KeyboardShortcuts.Shortcut?
+    @ObservationIgnored private var combination: TalkShortcut?
+    /// Finds keys that another app takes, because Vox gets no event for them.
+    @ObservationIgnored private var watcher: Task<Void, Never>?
+    @ObservationIgnored private var received: Set<UInt16> = []
+    @ObservationIgnored private var isTaken = false
 
     init(trigger: TalkTrigger) {
         self.trigger = trigger
@@ -32,6 +36,7 @@ final class ShortcutSetup {
         problem = nil
         step = .recording
         guard monitor == nil else { return }
+        watchForTakenKeys()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .keyUp, .flagsChanged]) { [weak self] event in
             // Swallow keys while choosing, so they do not type or trigger menus.
             self?.handle(event) == true ? nil : event
@@ -68,7 +73,7 @@ final class ShortcutSetup {
             // Correct for any release that happened while another app was in front.
             if event.modifierFlags.isDisjoint(with: [.control, .option, .shift, .command, .function]) { pressed = [] }
             most.formUnion(pressed)
-            if !pressed.isEmpty { problem = nil }
+            if !pressed.isEmpty, !isTaken { problem = nil }
             if combination == nil { held = TalkShortcut.modifiers(most).keycaps }
             if pressed.isEmpty { finish() }
         case .keyDown where !event.isARepeat:
@@ -77,8 +82,10 @@ final class ShortcutSetup {
                 return true
             }
             problem = nil
-            combination = KeyboardShortcuts.Shortcut(event: event)
-            if let combination { held = TalkShortcut.combination(combination).keycaps }
+            isTaken = false
+            received.insert(event.keyCode)
+            combination = KeyboardShortcuts.Shortcut(event: event).map { Self.shortcut($0, withFn: pressed.contains(.fn)) }
+            if let combination { held = combination.keycaps }
         case .keyUp:
             if combination != nil, pressed.isEmpty { finish() }
         default: break
@@ -87,8 +94,10 @@ final class ShortcutSetup {
     }
 
     private func finish() {
+        // The message about it is already showing.
+        if isTaken { return clearKeys() }
         let candidate: TalkShortcut
-        if let combination { candidate = .combination(combination) } else if !most.isEmpty { candidate = .modifiers(most) } else { return }
+        if let combination { candidate = combination } else if !most.isEmpty { candidate = .modifiers(most) } else { return }
         clearKeys()
         if let problem = Self.problem(with: candidate) {
             self.problem = problem
@@ -109,12 +118,56 @@ final class ShortcutSetup {
         pressed = []
         most = []
         combination = nil
+        isTaken = false
         held = []
+    }
+
+    /// fn is needed to type F5 and the like on a laptop, so there it is not part of the shortcut.
+    private static func shortcut(_ shortcut: KeyboardShortcuts.Shortcut, withFn hasFn: Bool) -> TalkShortcut {
+        hasFn && !isFunctionKey(shortcut) ? .fnCombination(shortcut) : .combination(shortcut)
+    }
+
+    private static func isFunctionKey(_ shortcut: KeyboardShortcuts.Shortcut) -> Bool {
+        shortcut.key.map { [.f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9, .f10, .f11, .f12, .f13, .f14, .f15, .f16, .f17, .f18, .f19, .f20].contains($0) } ?? false
+    }
+
+    private func watchForTakenKeys() {
+        received = []
+        watcher = Task { [weak self] in
+            let keys = (0..<128).map(UInt16.init).filter { ModifierKey(keyCode: $0) == nil && $0 != UInt16(kVK_CapsLock) }
+            func down() -> Set<UInt16> { Set(keys.filter { CGEventSource.keyState(.combinedSessionState, key: $0) }) }
+            // Such as the Space that pressed Change.
+            var ignored = down(), waiting: Set<UInt16> = []
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(30))
+                guard !Task.isCancelled, let self else { return }
+                let now = down()
+                ignored.formIntersection(now)
+                // Down for two checks in a row, with no event.
+                if let key = waiting.intersection(now).subtracting(received).first, !pressed.isEmpty { showTaken(key) }
+                waiting = NSApp.isActive ? now.subtracting(ignored) : []
+                ignored.formUnion(received.intersection(now))
+                received.formIntersection(now)
+            }
+        }
+    }
+
+    private func showTaken(_ key: UInt16) {
+        guard step == .recording, !isTaken, combination == nil else { return }
+        let flags = TalkShortcut.modifiers(pressed).flags
+        guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                                           characters: "", charactersIgnoringModifiers: "", isARepeat: false, keyCode: key),
+              let shortcut = KeyboardShortcuts.Shortcut(event: event) else { return }
+        let taken = Self.shortcut(shortcut, withFn: pressed.contains(.fn))
+        isTaken = true
+        held = taken.keycaps
+        problem = Self.isUsedByMacOS(taken) ? L("macOS already uses %@. Try another.", taken.description) : L("Another app already uses %@. Try another.", taken.description)
     }
 
     private func stopMonitor() {
         if let monitor { NSEvent.removeMonitor(monitor) }
         monitor = nil
+        watcher?.cancel()
         clearKeys()
     }
 
@@ -127,21 +180,27 @@ final class ShortcutSetup {
             return isShift ? L("%@ alone is used for typing. Add another key.", name)
                 : L("%@ alone is used for typing. Add another key, or hold the %@ on the right.", name, name)
         case .combination(let combination):
-            let isFunctionKey = (combination.key.map { [.f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9, .f10, .f11, .f12, .f13, .f14, .f15, .f16, .f17, .f18, .f19, .f20].contains($0) }) ?? false
-            if combination.modifiers.isDisjoint(with: [.control, .option, .command]), !isFunctionKey {
+            if combination.modifiers.isDisjoint(with: [.control, .option, .command]), !isFunctionKey(combination) {
                 return L("%@ is used for typing. Add ⌃, ⌥ or ⌘.", name)
             }
-            return isUsedByMacOS(combination) ? L("macOS already uses %@. Try another.", name) : nil
+            return isUsedByMacOS(shortcut) ? L("macOS already uses %@. Try another.", name) : nil
+        case .fnCombination: return isUsedByMacOS(shortcut) ? L("macOS already uses %@. Try another.", name) : nil
         }
     }
 
-    private static func isUsedByMacOS(_ shortcut: KeyboardShortcuts.Shortcut) -> Bool {
+    private static func isUsedByMacOS(_ shortcut: TalkShortcut) -> Bool {
+        let keyCode: Int, modifiers: Int
+        switch shortcut {
+        case .combination(let combination): (keyCode, modifiers) = (combination.carbonKeyCode, combination.carbonModifiers)
+        case .fnCombination(let combination): (keyCode, modifiers) = (combination.carbonKeyCode, combination.carbonModifiers | kEventKeyModifierFnMask)
+        case .modifiers: return false
+        }
         var list: Unmanaged<CFArray>?
         guard CopySymbolicHotKeys(&list) == noErr, let keys = list?.takeRetainedValue() as? [[String: Any]] else { return false }
         return keys.contains {
             $0[kHISymbolicHotKeyEnabled] as? Bool == true
-                && $0[kHISymbolicHotKeyCode] as? Int == shortcut.carbonKeyCode
-                && $0[kHISymbolicHotKeyModifiers] as? Int == shortcut.carbonModifiers
+                && $0[kHISymbolicHotKeyCode] as? Int == keyCode
+                && $0[kHISymbolicHotKeyModifiers] as? Int == modifiers
         }
     }
 }
