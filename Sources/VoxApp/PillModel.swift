@@ -69,6 +69,14 @@ enum PillState {
         }
     }
 
+    /// Whether something the user did not ask for may take its place.
+    var canBeReplaced: Bool {
+        switch self {
+        case .hidden, .result, .hint: true
+        default: false
+        }
+    }
+
     /// Changes when the pill shows a different kind of content, so text updates do not cross-fade.
     var kind: String {
         switch self {

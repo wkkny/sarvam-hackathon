@@ -12,6 +12,7 @@ final class CommandController {
     private let trigger: TalkTrigger
     private var client: SarvamClient?
     private var apps = AppIndex(apps: [])
+    private var appScan: Task<Void, Never>?
 
     /// The current command. Starting or cancelling one replaces it, so late results are ignored.
     private var command: Task<Void, Never>?
@@ -45,7 +46,7 @@ final class CommandController {
         trigger.onInterrupted = { [weak self] in if self?.isRecording == true { self?.cancel() } }
         KeyboardShortcuts.onKeyDown(for: .cancel) { [weak self] in self?.cancel() }
         KeyboardShortcuts.onKeyDown(for: .cancelWhileHeld) { [weak self] in self?.cancel() }
-        Task { apps = await Task.detached { AppIndex.scan() }.value }
+        appScan = Task { apps = await Task.detached { AppIndex.scan() }.value }
     }
 
     func reloadKey() { client = KeyStore.load().map(SarvamClient.init) }
@@ -296,5 +297,85 @@ final class CommandController {
         timing.mark(.action)
         pill.show(state)
         timing.save()
+    }
+
+    // MARK: Commands from the `vox` command line
+
+    /// Runs apart from the user's own commands, so an agent never interrupts one.
+    func answer(_ request: CLIRequest) async -> CLIReply {
+        switch request.command {
+        case .status: return .init(status: status)
+        case .run:
+            let text = request.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !text.isEmpty, text.count <= CLIRequest.maxCommandLength else {
+                return .failure(.usage, "Give a command of up to \(CLIRequest.maxCommandLength) characters")
+            }
+            guard let client else { return .failure(.setup, "Add your Sarvam API key in Vox's Settings") }
+            let words = WordBook(model.library.words)
+            let command = words.correct(text)
+            do {
+                let router = GuessingRouter(router: Router(client: client, answersIn: .saved), words: words)
+                return await perform(try await router.route(command).action, forAgent: command)
+            } catch {
+                return .failure(VoxError(error))
+            }
+        }
+    }
+
+    private var status: CLIReply.Status {
+        let microphone: CLIReply.Status.Microphone = switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: .allowed
+        case .notDetermined: .notAsked
+        default: .blocked
+        }
+        return .init(
+            version: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev",
+            hasKey: client != nil,
+            microphone: microphone,
+            activity: isRecording ? .listening : pill.model.state.kind == "voice" ? .working : .idle,
+            shortcut: trigger.shortcut.description
+        )
+    }
+
+    /// Like `perform`, but reports back instead of asking: an agent must never take the user's keyboard.
+    private func perform(_ action: Action, forAgent command: String) async -> CLIReply {
+        /// Shows and records it in the user's language, and reports it in English.
+        func done(_ kind: HistoryItem.Kind, _ english: String, _ value: String..., url: URL? = nil) -> CLIReply {
+            let title = Localizer.shared.text(english, value)
+            model.library.record(.init(command: command, kind: kind, outcome: title))
+            if pill.model.state.canBeReplaced { pill.show(.result(kind, title, nil)) }
+            return .init(message: Localizer.fill(english, value), action: kind.rawValue, url: url?.absoluteString)
+        }
+        func open(_ url: URL, _ kind: HistoryItem.Kind, _ english: String, _ value: String...) -> CLIReply {
+            guard NSWorkspace.shared.open(url) else { return .failure(.failed, "Couldn't open the browser") }
+            return value.first.map { done(kind, english, $0, url: url) } ?? done(kind, english, url: url)
+        }
+        switch action {
+        case .webSearch(let query): return open(SearchURL.web(query), .web, "Searched the web")
+        case .siteSearch(let site, let query): return open(SearchURL.site(site, query), .site, "Searched %@", site.name)
+        case .openApp(let name):
+            await appScan?.value
+            let matches = apps.matches(name)
+            guard let app = matches.first else { return .failure(.notFound, "No app called \(name)") }
+            guard matches.count == 1 else { return .failure(.severalMatches, "Several apps match. Use the full name of one", matches: matches.map(\.name)) }
+            do {
+                _ = try await NSWorkspace.shared.openApplication(at: app.url, configuration: .init())
+                return done(.app, "Opened %@", app.name)
+            } catch {
+                return .failure(.failed, "Couldn't open \(app.name)")
+            }
+        case .answer(let text, let language):
+            // The agent asked, so the answer goes to the agent and not onto the user's screen.
+            model.library.record(.init(command: command, kind: .answer, outcome: text))
+            return .init(message: text, action: HistoryItem.Kind.answer.rawValue, language: language)
+        case .rememberWord(let word):
+            model.library.add(word)
+            return done(.word, "Remembered %@", word.text)
+        case .saveForLater(let item):
+            model.library.saveForLater(item)
+            return done(.later, "Saved for later")
+        case .findFile: return .failure(.notAvailable, "Vox can't open files yet")
+        case .startFocus: return .failure(.notAvailable, "Vox can't start focus sessions yet")
+        }
     }
 }

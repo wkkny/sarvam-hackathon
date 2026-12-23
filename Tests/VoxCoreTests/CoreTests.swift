@@ -200,3 +200,68 @@ func leavesOtherCommandsAlone(command: String) {
         }
     }
 }
+
+@Test func readsCommandLineArguments() throws {
+    #expect(try CLIArguments.parse(["run", "Slack kholo", "--json"]) == (.send(.run, text: "Slack kholo"), true))
+    #expect(try CLIArguments.parse(["run", "Slack", "kholo"]) == (.send(.run, text: "Slack kholo"), false))
+    #expect(try CLIArguments.parse(["run", "--", "--json", "kya hai"]) == (.send(.run, text: "--json kya hai"), false))
+    #expect(try CLIArguments.parse(["status"]) == (.send(.status, text: nil), false))
+    #expect(try CLIArguments.parse(["run", "--help"]) == (.help, false))
+    for wrong in [[], ["run"], ["run", " "], ["status", "now"], ["delete", "x"], ["run", "x", "--force"], ["run", String(repeating: "a", count: 501)]] {
+        #expect(throws: CLIArguments.Mistake.self) { try CLIArguments.parse(wrong) }
+    }
+}
+
+@Test func socketCarriesRequestsAndReplies() async throws {
+    // Short, because a socket's path can be at most 103 bytes.
+    let folder = "/tmp/vox-test-\(UUID().uuidString.prefix(8))", path = folder + "/vox.sock"
+    defer { try? FileManager.default.removeItem(atPath: folder) }
+    @Sendable func send(_ request: CLIRequest, timeout: Int = 5) async -> CLIReply {
+        await withCheckedContinuation { done in Thread { done.resume(returning: LocalSocket.send(request, to: path, timeout: timeout)) }.start() }
+    }
+    #expect(await send(.init(.status)).error?.code == .notRunning)
+
+    let server = try SocketServer(path: path) { request in
+        if request.text == "slow" { try? await Task.sleep(for: .seconds(2)) }
+        return .init(message: request.text)
+    }
+    let mode = { (path: String) in try FileManager.default.attributesOfItem(atPath: path)[.posixPermissions] as? Int }
+    #expect(try mode(folder) == 0o700)
+    #expect(try mode(path) == 0o600)
+
+    let request = CLIRequest(.run, text: "गाना चलाओ\nplease")
+    let reply = await send(request)
+    #expect(reply.ok && reply.message == request.text && reply.id == request.id)
+
+    // A slow command does not hold up others, and a client gives up when its time is over.
+    async let slow = send(.init(.run, text: "slow"), timeout: 1)
+    let start = ContinuousClock.now
+    #expect(await send(.init(.run, text: "quick")).message == "quick")
+    #expect(ContinuousClock.now - start < .milliseconds(700))
+    #expect(await slow.error?.code == .timeout)
+
+    // Nothing but a matching request is accepted.
+    for bad in [#"{"version":99,"id":"x","command":"run"}"#, #"{"version":1,"id":"x","command":"delete"}"#, "hello"] {
+        let socket = try LocalSocket.connect(to: path)
+        try LocalSocket.writeLine(Data(bad.utf8), to: socket)
+        #expect(try JSONDecoder().decode(CLIReply.self, from: LocalSocket.readLine(from: socket)).error?.code == .usage)
+        close(socket)
+    }
+    let flood = try LocalSocket.connect(to: path)
+    LocalSocket.setTimeout(3, on: flood)
+    try? LocalSocket.writeLine(Data(repeating: 65, count: 200_000), to: flood)
+    #expect(throws: (any Error).self) { try LocalSocket.readLine(from: flood) }
+    close(flood)
+
+    // A second copy must not take over, but a leftover socket file is replaced.
+    #expect(throws: (any Error).self) { try SocketServer(path: path) { _ in .init() } }
+    #expect(await send(.init(.run, text: "still here")).message == "still here")
+    server.stop()
+    #expect(await send(.init(.status)).error?.code == .notRunning)
+    let leftover = try LocalSocket.open()
+    #expect(try LocalSocket.withAddress(path) { bind(leftover, $0, $1) } == 0)
+    close(leftover)
+    let next = try SocketServer(path: path) { _ in .init(message: "new") }
+    #expect(await send(.init(.status)).message == "new")
+    next.stop()
+}

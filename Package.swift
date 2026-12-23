@@ -14,6 +14,7 @@ let package = Package(
             dependencies: ["VoxCore", "KeyboardShortcuts"],
             swiftSettings: [.defaultIsolation(MainActor.self)]
         ),
+        .executableTarget(name: "vox", dependencies: ["VoxCore"]),
         // Runs WAV files through the live speech and routing pipeline, without the app.
         .executableTarget(name: "voxprobe", dependencies: ["VoxCore"]),
         .testTarget(name: "VoxCoreTests", dependencies: ["VoxCore"]),

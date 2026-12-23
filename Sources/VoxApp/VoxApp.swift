@@ -1,5 +1,6 @@
 import AVFoundation
 import SwiftUI
+import VoxCore
 
 @main
 struct VoxApp: App {
@@ -28,6 +29,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var setup = ShortcutSetup(trigger: trigger)
     private var controller: CommandController?
     private var window: MainWindow?
+    private var server: SocketServer?
 
     /// Early, so a hidden Dock icon does not flash up while Vox opens.
     func applicationWillFinishLaunching(_ notification: Notification) {
@@ -57,9 +59,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.window = window
         self.controller = controller
         controller.start()
+        server = try? SocketServer { await controller.answer($0) }
         // Opened by the user, or not set up yet. Stay out of the way when macOS opens Vox at login.
         if !model.hasKey || !Self.openedAtLogin { window.show() }
     }
+
+    func applicationWillTerminate(_ notification: Notification) { server?.stop() }
 
     func show(_ page: AppModel.Page) { window?.show(page) }
 

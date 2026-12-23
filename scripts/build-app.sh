@@ -9,12 +9,15 @@ cd "$(dirname "$0")/.."
 
 scripts/get-fonts.sh || echo "Could not download Boska and Switzer. Vox will use Geist instead." >&2
 swift build -c release --product VoxApp
+swift build -c release --product vox
 bin="$(swift build -c release --show-bin-path)"
 app="build/Vox.app"
 
 rm -rf "$app"
-mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 cp "$bin/VoxApp" "$app/Contents/MacOS/Vox"
+# Not in MacOS: on most disks "vox" and "Vox" are the same file name.
+cp "$bin/vox" "$app/Contents/Helpers/vox"
 for bundle in "$bin"/*.bundle; do
   [ -e "$bundle" ] && cp -R "$bundle" "$app/Contents/Resources/"
 done
@@ -36,6 +39,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 PLIST
 
 identity="$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2; exit}')"
+codesign --force --sign "${identity:--}" --identifier io.github.wkkny.vox.cli "$app/Contents/Helpers/vox"
 codesign --force --sign "${identity:--}" "$app"
 codesign --verify --strict "$app"
 echo "Built $app (signed: ${identity:-ad hoc})"

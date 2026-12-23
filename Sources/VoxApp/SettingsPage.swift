@@ -10,6 +10,8 @@ struct SettingsPage: View {
     @State private var status: Status = .idle
     @State private var isEditing = false
     @State private var confirmsDelete = false
+    @State private var hasTool = CommandLineTool.isInstalled
+    @State private var toolFailed = false
 
     enum Status: Equatable { case idle, checking, failed(String) }
 
@@ -39,9 +41,33 @@ struct SettingsPage: View {
                 Toggle(L("Hide Dock icon"), isOn: $hidesDockIcon).labelsHidden().toggleStyle(VoxSwitch())
                     .onChange(of: hidesDockIcon) { DockIcon.apply() }
             }
+            commandLine
             ControlRow(name: L("Keep history"), detail: L("Stays on this Mac.")) {
                 Toggle(L("Keep history"), isOn: Bindable(model.library).keepsHistory).labelsHidden().toggleStyle(VoxSwitch())
             }
+        }
+    }
+
+    private var commandLine: some View {
+        ControlRow(name: L("Command line tool"),
+                   detail: hasTool ? L("If Terminal can't find vox, add ~/.local/bin to your PATH.") : L("Lets coding agents use Vox.")) {
+            if hasTool {
+                Icon(name: "checkmark.circle.fill").foregroundStyle(Color.good)
+                Text(L("Installed")).role(.label).foregroundStyle(Color.good)
+                Button(L("Remove")) {
+                    CommandLineTool.remove()
+                    hasTool = CommandLineTool.isInstalled
+                }
+                .buttonStyle(.secondary).padding(.leading, 4)
+            } else {
+                Button(L("Install")) {
+                    toolFailed = !CommandLineTool.install()
+                    hasTool = CommandLineTool.isInstalled
+                }
+                .buttonStyle(.secondary)
+            }
+        } below: {
+            if toolFailed { Text(L("Couldn't install it. Check whether ~/.local/bin/vox already exists.")).role(.small).foregroundStyle(Color.danger) }
         }
     }
 

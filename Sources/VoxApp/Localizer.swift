@@ -32,7 +32,11 @@ final class Localizer {
     }
 
     func text(_ english: String, _ values: [String]) -> String {
-        var text = table[english] ?? english
+        Self.fill(table[english] ?? english, values)
+    }
+
+    static func fill(_ text: String, _ values: [String]) -> String {
+        var text = text
         for value in values {
             guard let slot = text.range(of: "%@") else { break }
             text.replaceSubrange(slot, with: value)

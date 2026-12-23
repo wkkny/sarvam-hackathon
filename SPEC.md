@@ -51,6 +51,15 @@ Vox is a Mac app that lives in the Dock and the menu bar. Hold a shortcut, say w
 
 Questions about selected text, follow-ups ("no, the older one"), switching browser tabs, command history, MCP server.
 
+### To do
+
+- [ ] **Several commands at once**, such as "open WhatsApp and Discord" or "Slack kholo aur YouTube pe Arijit chala do". Applies to voice and `vox run`.
+  - Today the router allows only one tool per command (`parallel_tool_calls: false`, "exactly one tool"). Allow several, up to five, and run them in the order spoken.
+  - Check every action before running any. If one part is not understood, say so and still run the rest.
+  - The pill shows one result for all of them, such as "Opened WhatsApp and Discord", and names any that failed.
+  - If one part matches several apps or files, run the others first, then ask.
+  - Measure first: a single command must not get slower, and "bread and butter recipe" must stay one search.
+
 ### Not building
 
 Deleting files, sending messages, shell commands, wake word, searching inside documents by meaning, Windows or mobile versions, accounts, cloud sync.
@@ -308,7 +317,9 @@ Send the goal and the request as `state`, with one yes/no (`noul`) question: "Is
 | `vox focus stop` | End the session |
 | `vox status` | App state, permissions and session |
 
-Every command accepts `--json`. Results go to stdout, errors to stderr.
+Every command accepts `--json`, which prints the result or the error as JSON on stdout. Without it, results go to stdout and errors to stderr. Messages are always in English, except answers.
+
+`run` and `status` are built. The rest are planned.
 
 ```json
 { "ok": true, "transcript": "haan, kar do", "language": "hi-IN" }
@@ -340,7 +351,9 @@ Every command accepts `--json`. Results go to stdout, errors to stderr.
 - If the agent disconnects or times out, remove its question immediately.
 - Limit questions to 500 characters and `say` to 3,500.
 - `run` has the same limits as voice, and the focus check applies. If the user is asked and saves the item for later, return exit code 5.
-- If `run` matches several files, it returns the list and opens nothing.
+- If `run` matches several apps or files, it returns the list and opens nothing. If it finds nothing, or is not understood, it returns an error. It never shows an offer or a list, because those take the user's keyboard.
+- `run` works apart from the user's own commands, so an agent never interrupts one. Vox shows what `run` did in the pill and in History. Answers go to the agent and History, but not on screen.
+- Commands are limited to 500 characters.
 
 ### Transport
 
@@ -348,7 +361,8 @@ Every command accepts `--json`. Results go to stdout, errors to stderr.
 - Folder mode `0700`, socket mode `0600`, and `getpeereid` for the user check. Any program running as the user can still connect, so the app validates every action.
 - One JSON request and one JSON response per connection, each ending in a newline, 64 KB at most, with a protocol version and request ID.
 - Handle connections concurrently, so `status` works while an `ask` is waiting. Remove a stale socket at launch.
-- The CLI ships inside the app. Setup links it to `~/.local/bin/vox` and explains how to add that folder to `PATH` if needed.
+- The CLI ships inside the app, in `Contents/Helpers`. Settings links it to `~/.local/bin/vox`, and never replaces a file that isn't ours.
+- If a sandbox blocks the socket, the CLI says so and returns exit code 6.
 - Open only `http` and `https` URLs, and only URLs Vox builds itself.
 
 ### SKILL.md
