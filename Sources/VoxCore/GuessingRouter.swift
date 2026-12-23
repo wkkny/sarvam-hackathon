@@ -6,7 +6,7 @@ import Foundation
 public actor GuessingRouter {
     private let router: Router
     private let words: WordBook
-    private var guess: (key: String, task: Task<Action, any Error>)?
+    private var guess: (key: String, task: Task<Plan, any Error>)?
 
     public init(router: Router, words: WordBook = .init([])) {
         self.router = router
@@ -22,10 +22,10 @@ public actor GuessingRouter {
     }
 
     /// Also reports whether the guess was right, for the timing log.
-    public func route(_ transcript: String) async throws -> (action: Action, guessed: Bool) {
+    public func route(_ transcript: String) async throws -> (plan: Plan, guessed: Bool) {
         let command = words.expand(transcript)
-        if let guess, guess.key == Self.key(command), let action = try? await guess.task.value {
-            return (action, true)
+        if let guess, guess.key == Self.key(command), let plan = try? await guess.task.value {
+            return (plan, true)
         }
         guess?.task.cancel()
         return (try await router.route(command), false)

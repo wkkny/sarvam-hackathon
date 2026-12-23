@@ -52,6 +52,7 @@ struct HomePage: View {
         case .listening: L("Listening")
         case .live(let text): text
         case .result(_, let title, _): title
+        case .summary(let lines, _): lines.first?.text
         default: nil
         }
     }
@@ -126,7 +127,7 @@ struct HomePage: View {
     private var recent: some View {
         PageSection(name: L("Recent")) {
             Rows(items: Array(model.library.history.prefix(5))) { item in
-                HistoryRow(item: item) { model.run(item.command) }
+                HistoryRow(item: item, read: { model.reading = item }) { model.run(item.command) }
             }
             Hairline()
             Button(L("Show all history")) { model.page = .history }.buttonStyle(.quiet).padding(.top, 8)

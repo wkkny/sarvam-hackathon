@@ -1,4 +1,5 @@
 import Foundation
+import os
 import Testing
 @testable import VoxCore
 
@@ -7,9 +8,9 @@ private func reply(_ name: String, _ arguments: String) throws -> Data {
 }
 
 @Test func parsesToolCalls() throws {
-    #expect(try Router.parse(reply("site_search", #"{ "site": "youtube", "query": "Arijit ke gaane" }"#)) == .siteSearch(.youtube, query: "Arijit ke gaane"))
-    #expect(try Router.parse(reply("find_file", #"{"query":"resume","type":"pdf","modified":"yesterday"}"#)) == .findFile(query: "resume", type: "pdf", modified: "yesterday"))
-    #expect(try Router.parse(reply("start_focus", #"{"goal":"assignment","minutes":25}"#)) == .startFocus(goal: "assignment", minutes: 25))
+    #expect(try Router.parse(reply("site_search", #"{ "site": "youtube", "query": "Arijit ke gaane" }"#)).actions == [.siteSearch(.youtube, query: "Arijit ke gaane")])
+    #expect(try Router.parse(reply("find_file", #"{"query":"resume","type":"pdf","modified":"yesterday"}"#)).actions == [.findFile(query: "resume", type: "pdf", modified: "yesterday")])
+    #expect(try Router.parse(reply("start_focus", #"{"goal":"assignment","minutes":25}"#)).actions == [.startFocus(goal: "assignment", minutes: 25)])
 }
 
 @Test(arguments: [
@@ -19,6 +20,19 @@ private func reply(_ name: String, _ arguments: String) throws -> Data {
 func rejectsBadToolCalls(name: String, arguments: String) throws {
     let data = try reply(name, arguments)
     #expect(throws: VoxError.invalidReply) { try Router.parse(data) }
+}
+
+@Test func parsesSeveralToolCalls() throws {
+    func reply(_ calls: [(String, String)]) throws -> Data {
+        try JSONSerialization.data(withJSONObject: ["choices": [["message": ["tool_calls": calls.map { ["function": ["name": $0.0, "arguments": $0.1]] }]]]])
+    }
+    let app = { (name: String) in ("open_app", #"{"name":"\#(name)"}"#) }
+    #expect(try Router.parse(reply([app("WhatsApp"), app("Discord")])) == Plan(actions: [.openApp(name: "WhatsApp"), .openApp(name: "Discord")], missed: 0))
+    // A repeat runs once. A broken or unknown part is left out and counted.
+    #expect(try Router.parse(reply([app("Mail"), app("Mail"), ("open_app", "{}"), ("delete_file", #"{"query":"x"}"#)])) == Plan(actions: [.openApp(name: "Mail")], missed: 2))
+    let many = try Router.parse(reply((1...7).map { app("App \($0)") }))
+    #expect(many.actions.count == Plan.limit && many.missed == 2)
+    #expect(throws: VoxError.invalidReply) { try Router.parse(reply([("open_app", "{}"), ("open_app", "")])) }
 }
 
 @Test func rejectsTextWithoutAToolCall() {
@@ -153,7 +167,7 @@ func leavesOtherCommandsAlone(command: String) {
     }
     #expect(try instruction(.spoken).contains("in the user's language"))
     #expect(try instruction(.tamil).contains("answer_in_tamil"))
-    #expect(try Router.parse(reply("answer_in_tamil", #"{"text":"வணக்கம்"}"#)) == .answer(text: "வணக்கம்", language: "ta-IN"))
+    #expect(try Router.parse(reply("answer_in_tamil", #"{"text":"வணக்கம்"}"#)) .actions == [.answer(text: "வணக்கம்", language: "ta-IN")])
     #expect(try !instruction(.english).contains("in the user's language"))
 }
 
@@ -202,14 +216,52 @@ func leavesOtherCommandsAlone(command: String) {
 }
 
 @Test func readsCommandLineArguments() throws {
-    #expect(try CLIArguments.parse(["run", "Slack kholo", "--json"]) == (.send(.run, text: "Slack kholo"), true))
-    #expect(try CLIArguments.parse(["run", "Slack", "kholo"]) == (.send(.run, text: "Slack kholo"), false))
-    #expect(try CLIArguments.parse(["run", "--", "--json", "kya hai"]) == (.send(.run, text: "--json kya hai"), false))
-    #expect(try CLIArguments.parse(["status"]) == (.send(.status, text: nil), false))
+    #expect(try CLIArguments.parse(["run", "Slack kholo", "--json"]) == (.call(.init(.run, text: "Slack kholo")), true))
+    #expect(try CLIArguments.parse(["run", "Slack", "kholo"]) == (.call(.init(.run, text: "Slack kholo")), false))
+    #expect(try CLIArguments.parse(["run", "--", "--json", "kya hai"]) == (.call(.init(.run, text: "--json kya hai")), false))
+    #expect(try CLIArguments.parse(["status"]) == (.call(.init(.status)), false))
     #expect(try CLIArguments.parse(["run", "--help"]) == (.help, false))
-    for wrong in [[], ["run"], ["run", " "], ["status", "now"], ["delete", "x"], ["run", "x", "--force"], ["run", String(repeating: "a", count: 501)]] {
+    for wrong in [[], ["run"], ["run", " "], ["status", "now"], ["delete", "x"], ["run", "x", "--force"], ["run", String(repeating: "a", count: 501)],
+                  ["run", "x", "--from", "me"], ["say", "x", "--timeout", "9"], ["ask", "x", "--wait"], ["ask", "x", "--timeout", "0"], ["say", "x", "--lang", "fr"], ["ask", "x", "--from"]] {
         #expect(throws: CLIArguments.Mistake.self) { try CLIArguments.parse(wrong) }
     }
+}
+
+@Test func readsAgentOptions() throws {
+    var ask = CLIArguments.Call(.ask, text: "Deploy now?")
+    ask.timeout = 60
+    ask.language = "hi-IN"
+    ask.from = "Claude"
+    ask.detailsPath = "-"
+    #expect(try CLIArguments.parse(["ask", "Deploy now?", "--timeout", "60", "--lang", "hi", "--from", "Claude", "--details", "-"]) == (.call(ask), false))
+    #expect(CLIArguments.sender(in: ["CLAUDECODE": "1"]) == "Claude")
+    #expect(CLIArguments.sender(in: ["HOME": "/"]) == nil)
+}
+
+@Test func agentMessagesAreShortAndSafe() throws {
+    func message(_ command: CLIRequest.Command, _ text: String, details: String? = nil, from: String? = nil) -> AgentMessage? {
+        var request = CLIRequest(command, text: text)
+        request.details = details
+        request.from = from
+        return AgentMessage(request)
+    }
+    let brief = try #require(message(.say, "Tests pass."))
+    #expect(brief.spoken == "Tests pass." && brief.details == nil && brief.sender == AgentMessage.unknownSender)
+
+    let long = "Tests pass. " + String(repeating: "Then something else happened. ", count: 40)
+    let say = try #require(message(.say, long))
+    #expect(say.spoken.count <= 240 && say.spoken.hasPrefix("Tests pass.") && say.spoken.hasSuffix("."))
+    #expect(say.text == say.spoken && say.details?.count == long.count - 1)
+
+    // A question is always shown whole, however much of it is spoken.
+    let ask = try #require(message(.ask, String(long.prefix(500))))
+    #expect(ask.text.count > 240 && ask.spoken.count <= 240 && ask.details == nil)
+
+    #expect(try #require(message(.say, String(repeating: "word ", count: 100))).spoken.hasSuffix("word…"))
+    #expect(try #require(message(.ask, "Delete\u{202E}everything\u{07}?\nNow", from: "Clau\u{200B}de\n")).text == "Deleteeverything? Now")
+    #expect(message(.ask, "x", from: "Clau\u{200B}de\n")?.sender == "Claude")
+    #expect(message(.say, "ക്ഷ\u{200D}")?.text == "ക്ഷ\u{200D}")
+    #expect(message(.say, " \u{200B}\n") == nil)
 }
 
 @Test func socketCarriesRequestsAndReplies() async throws {
@@ -221,7 +273,12 @@ func leavesOtherCommandsAlone(command: String) {
     }
     #expect(await send(.init(.status)).error?.code == .notRunning)
 
+    let cancelled = OSAllocatedUnfairLock(initialState: false)
     let server = try SocketServer(path: path) { request in
+        if request.text == "watch" {
+            try? await Task.sleep(for: .seconds(3))
+            cancelled.withLock { $0 = Task.isCancelled }
+        }
         if request.text == "slow" { try? await Task.sleep(for: .seconds(2)) }
         return .init(message: request.text)
     }
@@ -240,6 +297,15 @@ func leavesOtherCommandsAlone(command: String) {
     #expect(ContinuousClock.now - start < .milliseconds(700))
     #expect(await slow.error?.code == .timeout)
 
+    // If the client goes away, its command is cancelled.
+    let abandoned = try LocalSocket.connect(to: path)
+    try LocalSocket.writeLine(JSONEncoder().encode(CLIRequest(.run, text: "watch")), to: abandoned)
+    try await Task.sleep(for: .milliseconds(100))
+    #expect(!cancelled.withLock { $0 })
+    close(abandoned)
+    try await Task.sleep(for: .milliseconds(200))
+    #expect(cancelled.withLock { $0 })
+
     // Nothing but a matching request is accepted.
     for bad in [#"{"version":99,"id":"x","command":"run"}"#, #"{"version":1,"id":"x","command":"delete"}"#, "hello"] {
         let socket = try LocalSocket.connect(to: path)
@@ -249,7 +315,7 @@ func leavesOtherCommandsAlone(command: String) {
     }
     let flood = try LocalSocket.connect(to: path)
     LocalSocket.setTimeout(3, on: flood)
-    try? LocalSocket.writeLine(Data(repeating: 65, count: 200_000), to: flood)
+    try? LocalSocket.writeLine(Data(repeating: 65, count: 400_000), to: flood)
     #expect(throws: (any Error).self) { try LocalSocket.readLine(from: flood) }
     close(flood)
 

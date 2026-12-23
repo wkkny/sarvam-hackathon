@@ -56,6 +56,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                              micStatus: AVCaptureDevice.authorizationStatus(for: .audio))
         let window = MainWindow(model: model)
         let controller = CommandController(trigger: trigger, pill: pill, model: model) { window.show(.settings) }
+        controller.openMessage = { item in
+            window.show(.history)
+            model.reading = item
+        }
         self.window = window
         self.controller = controller
         controller.start()

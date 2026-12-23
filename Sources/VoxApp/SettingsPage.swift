@@ -5,6 +5,7 @@ struct SettingsPage: View {
     @Bindable var model: AppModel
     @AppStorage(PillPosition.key) private var position = PillPosition.bottom
     @AppStorage(AnswerLanguage.key) private var language = AnswerLanguage.spoken
+    @AppStorage(Speaker.agentKey) private var speaksForAgents = true
     @AppStorage(Speaker.key) private var speaksAnswers = true
     @AppStorage(DockIcon.key) private var hidesDockIcon = false
     @State private var key = ""
@@ -36,6 +37,9 @@ struct SettingsPage: View {
             }
             ControlRow(name: L("Speak answers"), detail: L("When you ask out loud.")) {
                 Toggle(L("Speak answers"), isOn: $speaksAnswers).labelsHidden().toggleStyle(VoxSwitch())
+            }
+            ControlRow(name: L("Speak for agents"), detail: L("When an agent asks or says something.")) {
+                Toggle(L("Speak for agents"), isOn: $speaksForAgents).labelsHidden().toggleStyle(VoxSwitch())
             }
             ControlRow(name: L("Pill position")) {
                 Segments(name: L("Pill position"), options: PillPosition.allCases.map { ($0, $0.shortTitle) }, selection: $position)

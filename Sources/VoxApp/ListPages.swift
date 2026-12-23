@@ -4,6 +4,7 @@ import VoxCore
 struct HistoryRow: View {
     let item: HistoryItem
     var delete: (() -> Void)?
+    var read: (() -> Void)?
     let runAgain: () -> Void
     @State private var isHovered = false
 
@@ -17,7 +18,11 @@ struct HistoryRow: View {
             .textSelection(.enabled)
             Spacer(minLength: 0)
             // Always in the layout, so rows do not shift on hover.
-            Button(L("Run again"), action: runAgain).buttonStyle(.quiet).opacity(isHovered ? 1 : 0)
+            if item.kind != .agent {
+                Button(L("Run again"), action: runAgain).buttonStyle(.quiet).opacity(isHovered ? 1 : 0)
+            } else if let read, item.details != nil {
+                Button(L("Read more"), action: read).buttonStyle(.quiet)
+            }
             HStack(spacing: 0) {
                 Text(item.wait.map { "\((Double($0) / 1000).formatted(.number.precision(.fractionLength(2)))) s" } ?? "").frame(width: 52, alignment: .trailing)
                 Text(item.date, format: .dateTime.hour().minute()).frame(width: 76, alignment: .trailing)
@@ -28,14 +33,14 @@ struct HistoryRow: View {
         .contentShape(.rect)
         .onHover { isHovered = $0 }
         .contextMenu {
-            Button(L("Run again"), action: runAgain)
+            if item.kind != .agent { Button(L("Run again"), action: runAgain) }
             Button(L("Copy")) {
                 NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(item.kind == .answer ? item.outcome : item.command, forType: .string)
+                NSPasteboard.general.setString(item.kind == .answer ? item.outcome : item.details ?? item.command, forType: .string)
             }
             if let delete { Button(L("Delete"), role: .destructive, action: delete) }
         }
-        .accessibilityAction(named: L("Run again"), runAgain)
+        .accessibilityActions { if item.kind != .agent { Button(L("Run again"), action: runAgain) } }
     }
 }
 
@@ -59,7 +64,7 @@ struct HistoryPage: View {
                 ForEach(days, id: \.day) { day in
                     PageSection(name: title(day.day)) {
                         Rows(items: day.items) { item in
-                            HistoryRow(item: item, delete: { model.library.removeHistory(item) }) { model.run(item.command) }
+                            HistoryRow(item: item, delete: { model.library.removeHistory(item) }, read: { model.reading = item }) { model.run(item.command) }
                         }
                     }
                 }

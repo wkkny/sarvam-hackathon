@@ -35,6 +35,16 @@ final class Localizer {
         Self.fill(table[english] ?? english, values)
     }
 
+    /// Names in a sentence, such as "WhatsApp, Discord and Notes".
+    func list(_ names: [String]) -> String {
+        guard language == .hinglish else {
+            let formatter = ListFormatter()
+            formatter.locale = locale
+            return formatter.string(from: names) ?? names.joined(separator: ", ")
+        }
+        return names.count < 2 ? names.joined() : names.dropLast().joined(separator: ", ") + " aur " + names[names.count - 1]
+    }
+
     static func fill(_ text: String, _ values: [String]) -> String {
         var text = text
         for value in values {

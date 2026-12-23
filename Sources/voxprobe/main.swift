@@ -26,8 +26,8 @@ for path in CommandLine.arguments.dropFirst() {
     guard path.hasSuffix(".wav") else {
         let start = clock.now
         do {
-            let action = try await Router(client: client, answersIn: language).route(book.expand(path))
-            print("\(path) -> \(action) [\(ms(clock.now - start)) ms]")
+            let plan = try await Router(client: client, answersIn: language).route(book.expand(path))
+            print("\(path) -> \(plan.actions)\(plan.missed > 0 ? " MISSED \(plan.missed)" : "") [\(ms(clock.now - start)) ms]")
         } catch {
             print("\(path) -> FAILED \(error) [\(ms(clock.now - start)) ms]")
         }
@@ -59,12 +59,12 @@ for path in CommandLine.arguments.dropFirst() {
         let text = try await transcriber.transcribe(audio) { text in live.withLock { $0.append((clock.now, text)) } }
         let heard = clock.now
         let keyUp = await guessing.value
-        let (action, guessed) = try await router.route(text)
+        let (plan, guessed) = try await router.route(text)
         let done = clock.now
         await warm
         let partials = live.withLock { $0 }
         let late = partials.filter { $0.0 > keyUp }.count
-        print("\(name): final \(ms(heard - keyUp)) ms, done \(ms(done - keyUp)) ms, guess \(guessed ? "used" : "missed"), late partials \(late) | \(partials.last?.1 ?? "-") | \(book.correct(text)) -> \(action)")
+        print("\(name): final \(ms(heard - keyUp)) ms, done \(ms(done - keyUp)) ms, guess \(guessed ? "used" : "missed"), late partials \(late) | \(partials.last?.1 ?? "-") | \(book.correct(text)) -> \(plan.actions)")
     } catch {
         print("\(name): FAILED \(VoxError(error).message) [\(error)]")
     }

@@ -1,6 +1,14 @@
 import Foundation
 
-/// Asks the LLM which single action a command means.
+/// Everything one command asks for, in the order it was said.
+public struct Plan: Equatable, Sendable {
+    public static let limit = 5
+    public let actions: [Action]
+    /// Parts of the command that made no sense, or were over the limit. They are left out, and the user is told.
+    public let missed: Int
+}
+
+/// Asks the LLM which actions a command means.
 public struct Router: Sendable {
     let client: SarvamClient
     let language: AnswerLanguage
@@ -12,26 +20,29 @@ public struct Router: Sendable {
 
     /// Tested on 23 Dec. Do not switch `tool_choice` to "required": it sometimes returned blank output.
     static let prompt = """
-        You route voice commands on a Mac. Always call exactly one tool. You cannot do anything without a tool, \
+        You route voice commands on a Mac. Always call a tool. Most commands need exactly one. Only when the user \
+        asks for several separate things, call one tool for each, in the order spoken: "open Mail and Notes" is two \
+        calls, and "Mail kholke batao API kya hai" is open_app and then an answer. Words like "and" or "aur" inside one search or question do not split it. You cannot do anything without a tool, \
         so never say something is done, saved or opened. Anything live or that changes daily is web_search, even if \
         details are missing; never ask a follow-up question.
         """
 
     /// Sarvam sometimes returns a tool call with its arguments missing. Asking again usually works.
-    public func route(_ command: String) async throws -> Action {
-        do {
-            return try await ask(command)
-        } catch VoxError.invalidReply {
-            return try await ask(command)
-        }
+    public func route(_ command: String) async throws -> Plan {
+        if let plan = try await valid({ try await ask(command) }), plan.missed == 0 || plan.actions.count == Plan.limit { return plan }
+        return try await ask(command)
     }
 
-    private func ask(_ command: String) async throws -> Action {
+    private func valid(_ attempt: () async throws -> Plan) async throws -> Plan? {
+        do { return try await attempt() } catch VoxError.invalidReply { return nil }
+    }
+
+    private func ask(_ command: String) async throws -> Plan {
         let data = try await client.postJSON("v2/chat/completions", [
             "model": "sarvam-105b-conversations",
             "temperature": 0,
-            "max_tokens": 300,
-            "parallel_tool_calls": false,
+            "max_tokens": 400,
+            "parallel_tool_calls": true,
             "tool_choice": "auto",
             "tools": Self.tools(answersIn: language),
             "messages": [
@@ -43,7 +54,7 @@ public struct Router: Sendable {
     }
 
     /// A reply without a tool call is invalid. The model may claim it did something that never happened.
-    static func parse(_ data: Data) throws -> Action {
+    static func parse(_ data: Data) throws -> Plan {
         struct Reply: Decodable {
             struct Choice: Decodable { let message: Message }
             struct Message: Decodable { let tool_calls: [Call]? }
@@ -51,10 +62,19 @@ public struct Router: Sendable {
             struct Function: Decodable { let name: String; let arguments: String }
             let choices: [Choice]
         }
-        guard let call = try? JSONDecoder().decode(Reply.self, from: data).choices.first?.message.tool_calls?.first?.function,
-              let action = Action(tool: call.name, arguments: Data(call.arguments.utf8))
-        else { throw VoxError.invalidReply }
-        return action
+        let calls = (try? JSONDecoder().decode(Reply.self, from: data))?.choices.first?.message.tool_calls ?? []
+        var actions: [Action] = [], missed = 0
+        for call in calls {
+            guard let action = Action(tool: call.function.name, arguments: Data(call.function.arguments.utf8)) else {
+                missed += 1
+                continue
+            }
+            // The model sometimes repeats itself.
+            guard !actions.contains(action) else { continue }
+            if actions.count < Plan.limit { actions.append(action) } else { missed += 1 }
+        }
+        guard !actions.isEmpty else { throw VoxError.invalidReply }
+        return Plan(actions: actions, missed: missed)
     }
 
     private static func tool(_ name: String, _ description: String, _ properties: [String: Any], _ required: [String]) -> [String: Any] {
@@ -76,7 +96,7 @@ public struct Router: Sendable {
             tool("find_file", "Find and open a local file. For files, 'kal' means yesterday.",
                  ["query": string, "type": string, "modified": ["type": "string", "enum": ["today", "yesterday", "any"]]], ["query"]),
             tool("start_focus", "Start a focus session", ["goal": string, "minutes": ["type": "integer"]], ["goal", "minutes"]),
-            tool("save_for_later", "Save something the user wants to be reminded of later", ["text": string], ["text"]),
+            tool("save_for_later", "Save something the user wants to be reminded of later", ["text": ["type": "string", "description": "what to be reminded of"]], ["text"]),
             tool("remember_word", "Learn how to spell a name or word the user teaches you. Not for tasks or reminders.", ["word": string], ["word"]),
             tool(language.tool, "Reply to a general knowledge question that needs no live information", answer, language == .spoken ? ["language", "text"] : ["text"]),
         ]

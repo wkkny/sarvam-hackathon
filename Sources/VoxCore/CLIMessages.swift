@@ -5,13 +5,27 @@ public struct CLIRequest: Codable, Sendable, Equatable {
     public static let version = 1
     /// Longer than anyone can say in the 30 seconds a recording lasts.
     public static let maxCommandLength = 500
+    /// A question must fit on screen, so the user never answers one they cannot see all of.
+    public static let maxQuestionLength = 500
+    public static let maxMessageLength = 3_500
+    public static let maxDetailsBytes = 50_000
 
-    public enum Command: String, Codable, Sendable { case run, status }
+    public enum Command: String, Codable, Sendable { case run, status, say, ask }
 
     public let version: Int
     public let id: String
     public let command: Command
     public let text: String?
+    /// Longer Markdown text, shown when the user asks for more.
+    public var details: String?
+    /// Who is asking. Only a label: any program can use any name.
+    public var from: String?
+    /// The language `text` is written in, such as hi-IN.
+    public var language: String?
+    /// For `say`: reply only when it has been spoken.
+    public var wait: Bool?
+    /// For `ask`: seconds until the question is taken back.
+    public var timeout: Int?
 
     public init(_ command: Command, text: String? = nil) {
         version = Self.version
@@ -29,8 +43,12 @@ public struct CLIReply: Codable, Sendable, Equatable {
     /// web, site, app, answer, later or word.
     public var action: String?
     public var url: String?
+    /// What the user said in reply to a question.
+    public var transcript: String?
     /// The language of an answer, such as hi-IN.
     public var language: String?
+    /// Each part, when one command asked for several things.
+    public var results: [CLIReply]?
     public var status: Status?
     public var error: Failure?
 
@@ -89,7 +107,7 @@ public struct CLIReply: Codable, Sendable, Equatable {
 }
 
 public enum CLIErrorCode: String, Codable, Sendable, CaseIterable {
-    case failed, usage, timeout, setup, offline, service
+    case failed, usage, timeout, setup, offline, service, dismissed, busy
     case notRunning = "not_running", notAllowed = "not_allowed", notUnderstood = "not_understood", notFound = "not_found"
     case severalMatches = "several_matches", notAvailable = "not_available", noCredits = "no_credits", rateLimited = "rate_limited"
 
@@ -98,6 +116,7 @@ public enum CLIErrorCode: String, Codable, Sendable, CaseIterable {
         case .usage: 2
         case .notRunning: 3
         case .timeout: 4
+        case .dismissed: 5
         case .setup, .notAllowed: 6
         default: 1
         }

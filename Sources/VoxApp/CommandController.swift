@@ -10,6 +10,9 @@ final class CommandController {
     private let recorder = Recorder()
     private let speaker = Speaker()
     private var speech: Task<Void, Never>?
+    private var onSpoken: ((Bool) -> Void)?
+    private let inbox: AgentInbox
+    var openMessage: (HistoryItem) -> Void = { _ in }
     private let openSettings: () -> Void
     private let trigger: TalkTrigger
     private var client: SarvamClient?
@@ -22,6 +25,8 @@ final class CommandController {
     private var isRecording = false
     /// The user said the command, so an answer may be spoken too.
     private var isSpoken = false
+    /// The recording in progress. Live text from an older one is ignored.
+    private var recordingID = UUID()
     private var router: GuessingRouter?
     private var liveText = ""
     private var timing = Timing()
@@ -29,6 +34,7 @@ final class CommandController {
     init(trigger: TalkTrigger, pill: PillPanel, model: AppModel, openSettings: @escaping () -> Void) {
         self.trigger = trigger
         self.pill = pill
+        inbox = AgentInbox(pill: pill)
         self.model = model
         self.openSettings = openSettings
     }
@@ -40,7 +46,14 @@ final class CommandController {
         model.onKeyChange = { [weak self] in self?.reloadKey() }
         model.askForMicrophone = { [weak self] in self?.askForMicrophone() }
         model.run = { [weak self] in self?.run(typed: $0) }
-        pill.onShown = { [weak self] in
+        pill.onHidden = { [weak self] in
+            // Whatever covered an agent's message has gone. Let the pill finish shrinking first.
+            Task {
+                try? await Task.sleep(for: .milliseconds(350))
+                self?.inbox.showNext()
+            }
+        }
+        pill.onTakesEscape = { [weak self] in
             guard let self else { return }
             CancelShortcut.setEnabled($0, whileHolding: trigger.shortcut)
         }
@@ -51,6 +64,7 @@ final class CommandController {
         trigger.onInterrupted = { [weak self] in if self?.isRecording == true { self?.cancel() } }
         KeyboardShortcuts.onKeyDown(for: .cancel) { [weak self] in self?.cancel() }
         KeyboardShortcuts.onKeyDown(for: .cancelWhileHeld) { [weak self] in self?.cancel() }
+        startInbox()
         appScan = Task { apps = await Task.detached { AppIndex.scan() }.value }
     }
 
@@ -61,6 +75,7 @@ final class CommandController {
     private func keyDown() {
         guard !isRecording, !model.setup.handleTestPress() else { return }
         command?.cancel()
+        let question = inbox.questionToAnswer
         // First, so the microphone does not hear Vox.
         stopSpeaking()
         guard let client else {
@@ -73,6 +88,7 @@ final class CommandController {
         timing = Timing()
         isRecording = true
         isSpoken = true
+        pill.model.replyingTo = question
         pill.show(.listening(isReady: false))
         watchHold()
 
@@ -81,17 +97,25 @@ final class CommandController {
             onFailure: { [weak self] in Task { @MainActor in self?.fail(VoxError.failed(L("The microphone didn't start"))) } }
         )
         let words = WordBook(model.library.words)
-        let router = GuessingRouter(router: Router(client: client, answersIn: .saved), words: words)
+        // A reply goes back to the agent as it is, so there is nothing to route.
+        let router = question == nil ? GuessingRouter(router: Router(client: client, answersIn: .saved), words: words) : nil
         self.router = router
+        let id = UUID()
+        recordingID = id
         liveText = ""
         let transcriber = Transcriber(client: client, keyterms: Keyterms.list(for: apps, words: model.library.words))
         Task { await client.warmUp() }
         command = Task { [weak self] in
             do {
                 let transcript = try await transcriber.transcribe(audio) { text in
-                    Task { @MainActor in self?.partial(words.correct(text), from: router) }
+                    Task { @MainActor in self?.partial(words.correct(text), from: id) }
                 }
-                try await self?.run(words.correct(transcript), with: router)
+                if let question {
+                    try Task.checkCancellation()
+                    self?.reply(words.correct(transcript), to: question)
+                } else if let router {
+                    try await self?.run(words.correct(transcript), with: router)
+                }
             } catch {
                 // A cancelled command was replaced or dismissed, so it has nothing to report.
                 guard !Task.isCancelled else { return }
@@ -103,8 +127,9 @@ final class CommandController {
     private func keyUp() {
         guard isRecording else { return }
         guard timing.sinceStart > .milliseconds(250) else {
+            let isReply = pill.model.replyingTo != nil
             cancel()
-            pill.show(.hint(L("Hold to talk")))
+            if !isReply { pill.show(.hint(L("Hold to talk"))) }
             return
         }
         isRecording = false
@@ -135,6 +160,7 @@ final class CommandController {
         command?.cancel()
         stopSpeaking()
         isSpoken = false
+        pill.model.replyingTo = nil
         timing = Timing()
         let words = WordBook(model.library.words)
         let router = GuessingRouter(router: Router(client: client, answersIn: .saved), words: words)
@@ -174,7 +200,24 @@ final class CommandController {
         if let router { Task { await router.cancel() } }
         router = nil
         endRecording()
-        pill.hide()
+        if pill.model.replyingTo != nil {
+            // Stops only the reply. The question comes back, and closing it again dismisses it.
+            pill.model.replyingTo = nil
+            pill.hide()
+        } else if case .agent(let message) = pill.model.state {
+            pill.hide()
+            inbox.dismiss(message)
+        } else {
+            pill.hide()
+        }
+    }
+
+    /// Never run as a command, even if the agent has stopped waiting.
+    private func reply(_ text: String, to question: AgentMessage) {
+        endRecording()
+        pill.model.replyingTo = nil
+        let sender = question.sender == AgentMessage.unknownSender ? L("An agent") : question.sender
+        pill.show(inbox.answer(question, text) ? .result(.agent, L("Sent to %@", sender), nil) : .hint(L("%@ stopped waiting", sender)))
     }
 
     private func endRecording() {
@@ -186,6 +229,7 @@ final class CommandController {
     private func fail(_ error: VoxError) {
         command?.cancel()
         endRecording()
+        pill.model.replyingTo = nil
         pill.show(.failure(L(error.message)))
         if error == .badKey { openSettings() }
     }
@@ -199,12 +243,12 @@ final class CommandController {
         if case .listening(isReady: false) = pill.model.state { pill.show(.listening(isReady: true)) }
     }
 
-    private func partial(_ text: String, from source: GuessingRouter) {
-        guard source === router, !text.isEmpty else { return }
+    private func partial(_ text: String, from recording: UUID) {
+        guard recording == recordingID, !text.isEmpty else { return }
         liveText = text
         // The last live text often arrives just after key up, and is the best one to guess from.
         guard isRecording else {
-            Task { await source.prepare(text) }
+            if let router { Task { await router.prepare(text) } }
             return
         }
         timing.mark(.firstPartial)
@@ -218,10 +262,10 @@ final class CommandController {
         // The recording may still be open if Sarvam answered early.
         timing.mark(.transcript)
         pill.show(.live(transcript))
-        let action: Action
+        let plan: Plan
         do {
             let result = try await router.route(transcript)
-            action = result.action
+            plan = result.plan
             timing.guessed = result.guessed
         } catch {
             try Task.checkCancellation()
@@ -233,7 +277,76 @@ final class CommandController {
         }
         try Task.checkCancellation()
         timing.mark(.route)
-        try await perform(action, transcript: transcript)
+        if let action = plan.actions.first, plan.actions.count == 1, plan.missed == 0 {
+            try await perform(action, transcript: transcript)
+        } else {
+            perform(plan, transcript: transcript)
+        }
+    }
+
+    /// Runs several actions in the order they were said, then reports on all of them together.
+    private func perform(_ plan: Plan, transcript: String) {
+        var lines: [ResultLine] = [], opened: [String] = [], unclear: [[InstalledApp]] = [], answers: [(text: String, language: String?)] = []
+        for action in plan.actions {
+            switch action {
+            case .openApp(let name):
+                let matches = apps.matches(name)
+                switch matches.count {
+                case 0: lines.append(.init(kind: .app, text: L("No app called %@", name), isFailure: true))
+                case 1:
+                    open(matches[0])
+                    opened.append(matches[0].name)
+                default: unclear.append(matches)
+                }
+            case .answer(let text, let language): answers.append((text, language))
+            default: lines.append(carryOut(action))
+            }
+        }
+        let elapsed = timing.mark(.action)
+        if plan.missed > 0 { lines.append(.init(kind: .unknown, text: L("Some of that was left out"), isFailure: true)) }
+
+        func finish() {
+            var all = lines
+            if !opened.isEmpty { all.insert(.init(kind: .app, text: L("Opened %@", Localizer.shared.list(opened))), at: 0) }
+            all += answers.map { .init(kind: .answer, text: $0.text) }
+            record(transcript, all.first { !$0.isFailure }?.kind ?? .unknown, all.map(\.text).joined(separator: " · "))
+            pill.show(.summary(all, elapsed))
+            let speech = answers.map(\.text).joined(separator: " ")
+            if !speakAnswer(speech, language: answers.first?.language) { timing.save() }
+        }
+        /// Everything clear is done. Ask about the rest one at a time.
+        func askNext() {
+            guard !unclear.isEmpty else { return finish() }
+            let matches = unclear.removeFirst()
+            pill.show(.choices(L("Which app?"), matches.map { app in
+                Choice(title: app.name, icon: NSWorkspace.shared.icon(forFile: app.url.path)) { [weak self] in
+                    self?.open(app)
+                    opened.append(app.name)
+                    askNext()
+                }
+            }))
+        }
+        askNext()
+    }
+
+    /// Any action except opening an app or answering, which can need more from the user or the pill.
+    private func carryOut(_ action: Action) -> ResultLine {
+        func search(_ url: URL, _ kind: HistoryItem.Kind, _ title: String) -> ResultLine {
+            NSWorkspace.shared.open(url) ? .init(kind: kind, text: title) : .init(kind: kind, text: L("Couldn't open the browser"), isFailure: true)
+        }
+        switch action {
+        case .webSearch(let query): return search(SearchURL.web(query), .web, L("Searched the web"))
+        case .siteSearch(let site, let query): return search(SearchURL.site(site, query), .site, L("Searched %@", site.name))
+        case .rememberWord(let word):
+            model.library.add(word)
+            return .init(kind: .word, text: L("Remembered %@", word.text))
+        case .saveForLater(let item):
+            model.library.saveForLater(item)
+            return .init(kind: .later, text: L("Saved for later"))
+        case .findFile: return .init(kind: .unknown, text: L("Opening files is coming next"), isFailure: true)
+        case .startFocus: return .init(kind: .unknown, text: L("Focus sessions are coming soon"), isFailure: true)
+        case .openApp, .answer: return .init(kind: .unknown, text: "", isFailure: true)
+        }
     }
 
     private func perform(_ action: Action, transcript: String) async throws {
@@ -260,11 +373,7 @@ final class CommandController {
             timing.mark(.action)
             record(transcript, .answer, text)
             pill.show(.answer(text, to: transcript))
-            if isSpoken, UserDefaults.standard.object(forKey: Speaker.key) as? Bool ?? true, let client, let voice = Voice(for: text, language: language) {
-                speak(client.speech(text, voice: voice))
-            } else {
-                timing.save()
-            }
+            if !speakAnswer(text, language: language) { timing.save() }
         case .findFile: pill.show(.hint(L("Opening files is coming next")))
         case .startFocus: pill.show(.hint(L("Focus sessions are coming soon")))
         case .rememberWord(let word):
@@ -280,28 +389,89 @@ final class CommandController {
         }
     }
 
-    /// The text is already on screen, so if speech fails there is nothing more to say.
-    private func speak(_ sound: AsyncThrowingStream<Data, any Error>) {
-        stopSpeaking()
+    /// False if the answer should only be read. Otherwise the timing is saved when the voice starts.
+    private func speakAnswer(_ text: String, language: String?) -> Bool {
+        guard isSpoken, !text.isEmpty, UserDefaults.standard.object(forKey: Speaker.key) as? Bool ?? true,
+              let client, let voice = Voice(for: text, language: language) else { return false }
         let timing = timing
+        speak(client.speech(text, voice: voice)) {
+            var timing = timing
+            timing.mark(.speech)
+            timing.save()
+        }
+        return true
+    }
+
+    /// The text is already on screen, so if speech fails there is nothing more to say.
+    /// `onEnd` says whether it played to the end, or could not play at all, rather than being cut off.
+    private func speak(_ sound: AsyncThrowingStream<Data, any Error>, onStart: @escaping @MainActor @Sendable () -> Void = {}, onEnd: ((Bool) -> Void)? = nil) {
+        stopSpeaking()
+        onSpoken = onEnd
         pill.model.isSpeaking = true
         speech = Task { [speaker, weak self] in
             do {
-                try await speaker.play(sound) {
-                    var timing = timing
-                    timing.mark(.speech)
-                    timing.save()
-                }
+                try await speaker.play(sound, onStart: onStart)
             } catch { NSLog("Vox: speech failed: \(VoxError(error).message)") }
             guard !Task.isCancelled else { return }
-            self?.pill.model.isSpeaking = false
+            self?.endSpeech(wasHeard: true)
         }
     }
 
     private func stopSpeaking() {
         speech?.cancel()
         speech = nil
+        endSpeech(wasHeard: false)
+    }
+
+    private func endSpeech(wasHeard: Bool) {
         pill.model.isSpeaking = false
+        let onSpoken = onSpoken
+        self.onSpoken = nil
+        onSpoken?(wasHeard)
+    }
+
+    // MARK: Messages from agents
+
+    private func startInbox() {
+        inbox.isBusy = { [weak self] in
+            guard let self else { return true }
+            return isRecording || pill.model.isSpeaking
+        }
+        inbox.stopSpeaking = { [weak self] in self?.stopSpeaking() }
+        inbox.record = { [weak self] message, reply in
+            self?.model.library.record(Self.item(message, outcome: reply ?? (message.isQuestion ? L("No reply") : message.sender)))
+        }
+        inbox.speak = { [weak self] message, done in
+            guard let self, UserDefaults.standard.object(forKey: Speaker.agentKey) as? Bool ?? true, let client,
+                  let voice = Voice(for: message.spoken, language: message.language) else { return done(true) }
+            speak(client.speech(message.spoken, voice: voice), onEnd: done)
+        }
+        pill.model.onOpen = { [weak self] message in
+            guard let self else { return }
+            openMessage(Self.item(message, outcome: message.sender))
+            // A question stays open in the pill, to be answered after reading.
+            guard !message.isQuestion else { return pill.model.isExpanded = false }
+            speech?.cancel()
+            endSpeech(wasHeard: true)
+            pill.hide()
+        }
+    }
+
+    private static func item(_ message: AgentMessage, outcome: String) -> HistoryItem {
+        .init(command: message.text, kind: .agent, outcome: outcome, sender: message.sender, details: message.details)
+    }
+
+    private func post(_ request: CLIRequest) async -> CLIReply {
+        guard let text = request.text, text.count <= request.command.maxLength, (request.details?.utf8.count ?? 0) <= CLIRequest.maxDetailsBytes,
+              let message = AgentMessage(request) else {
+            return .failure(.usage, "Give up to \(request.command.maxLength) characters of text, and up to \(CLIRequest.maxDetailsBytes / 1000) KB of details")
+        }
+        if message.isQuestion {
+            guard client != nil else { return .failure(.setup, "The user can't reply until they add a Sarvam API key in Vox's Settings") }
+            guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return .failure(.setup, "The user can't reply until they allow Vox to use the microphone") }
+        }
+        pill.model.shortcut = trigger.shortcut.description
+        return await inbox.post(message, waits: message.isQuestion || request.wait == true, timeout: message.isQuestion ? min(3600, max(5, request.timeout ?? 120)) : nil)
     }
 
     private func open(_ url: URL, title: String, kind: HistoryItem.Kind, _ transcript: String) {
@@ -313,12 +483,16 @@ final class CommandController {
 
     private func launch(_ app: InstalledApp, _ transcript: String, timed: Bool) {
         let elapsed = timed ? timing.mark(.action) : nil
+        open(app)
+        record(transcript, .app, L("Opened %@", app.name), isTimed: timed)
+        finish(.result(.app, L("Opened %@", app.name), elapsed))
+    }
+
+    private func open(_ app: InstalledApp) {
         NSWorkspace.shared.openApplication(at: app.url, configuration: .init()) { [weak self] _, error in
             guard error != nil else { return }
             Task { @MainActor in self?.pill.show(.failure(L("Couldn't open %@", app.name))) }
         }
-        record(transcript, .app, L("Opened %@", app.name), isTimed: timed)
-        finish(.result(.app, L("Opened %@", app.name), elapsed))
     }
 
     private func record(_ command: String, _ kind: HistoryItem.Kind, _ outcome: String, isTimed: Bool = true) {
@@ -345,6 +519,7 @@ final class CommandController {
     func answer(_ request: CLIRequest) async -> CLIReply {
         switch request.command {
         case .status: return .init(status: status)
+        case .say, .ask: return await post(request)
         case .run:
             let text = request.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !text.isEmpty, text.count <= CLIRequest.maxCommandLength else {
@@ -355,7 +530,7 @@ final class CommandController {
             let command = words.correct(text)
             do {
                 let router = GuessingRouter(router: Router(client: client, answersIn: .saved), words: words)
-                return await perform(try await router.route(command).action, forAgent: command)
+                return await perform(try await router.route(command).plan, forAgent: command)
             } catch {
                 return .failure(VoxError(error))
             }
@@ -378,16 +553,37 @@ final class CommandController {
     }
 
     /// Like `perform`, but reports back instead of asking: an agent must never take the user's keyboard.
-    private func perform(_ action: Action, forAgent command: String) async -> CLIReply {
-        /// Shows and records it in the user's language, and reports it in English.
-        func done(_ kind: HistoryItem.Kind, _ english: String, _ value: String..., url: URL? = nil) -> CLIReply {
-            let title = Localizer.shared.text(english, value)
-            model.library.record(.init(command: command, kind: kind, outcome: title))
-            if pill.model.state.canBeReplaced { pill.show(.result(kind, title, nil)) }
-            return .init(message: Localizer.fill(english, value), action: kind.rawValue, url: url?.absoluteString)
+    private func perform(_ plan: Plan, forAgent command: String) async -> CLIReply {
+        var parts: [CLIReply] = [], lines: [ResultLine] = []
+        for action in plan.actions {
+            let (reply, line) = await perform(action)
+            parts.append(reply)
+            if let line { lines.append(line) }
         }
-        func open(_ url: URL, _ kind: HistoryItem.Kind, _ english: String, _ value: String...) -> CLIReply {
-            guard NSWorkspace.shared.open(url) else { return .failure(.failed, "Couldn't open the browser") }
+        if plan.missed > 0 { parts.append(.failure(.notUnderstood, "Some of the command was not understood, or it asked for more than \(Plan.limit) things")) }
+
+        if let first = lines.first {
+            model.library.record(.init(command: command, kind: first.kind, outcome: lines.map(\.text).joined(separator: " · ")))
+            // Answers go to the agent, not onto the user's screen.
+            let shown = lines.filter { $0.kind != .answer }
+            if !shown.isEmpty, pill.model.state.canBeReplaced { pill.show(shown.count == 1 ? .result(shown[0].kind, shown[0].text, nil) : .summary(shown, nil)) }
+        }
+        guard parts.count > 1 else { return parts[0] }
+        var reply = CLIReply()
+        reply.results = parts
+        reply.error = parts.compactMap(\.error).first
+        reply.ok = reply.error == nil
+        return reply
+    }
+
+    /// The reply is in English for the agent. The line is in the user's language, for the pill and History.
+    private func perform(_ action: Action) async -> (CLIReply, ResultLine?) {
+        func done(_ kind: HistoryItem.Kind, _ english: String, _ value: String..., url: URL? = nil) -> (CLIReply, ResultLine?) {
+            (.init(message: Localizer.fill(english, value), action: kind.rawValue, url: url?.absoluteString), .init(kind: kind, text: Localizer.shared.text(english, value)))
+        }
+        func failed(_ code: CLIErrorCode, _ message: String, matches: [String]? = nil) -> (CLIReply, ResultLine?) { (.failure(code, message, matches: matches), nil) }
+        func open(_ url: URL, _ kind: HistoryItem.Kind, _ english: String, _ value: String...) -> (CLIReply, ResultLine?) {
+            guard NSWorkspace.shared.open(url) else { return failed(.failed, "Couldn't open the browser") }
             return value.first.map { done(kind, english, $0, url: url) } ?? done(kind, english, url: url)
         }
         switch action {
@@ -396,26 +592,24 @@ final class CommandController {
         case .openApp(let name):
             await appScan?.value
             let matches = apps.matches(name)
-            guard let app = matches.first else { return .failure(.notFound, "No app called \(name)") }
-            guard matches.count == 1 else { return .failure(.severalMatches, "Several apps match. Use the full name of one", matches: matches.map(\.name)) }
+            guard let app = matches.first else { return failed(.notFound, "No app called \(name)") }
+            guard matches.count == 1 else { return failed(.severalMatches, "Several apps match. Use the full name of one", matches: matches.map(\.name)) }
             do {
                 _ = try await NSWorkspace.shared.openApplication(at: app.url, configuration: .init())
                 return done(.app, "Opened %@", app.name)
             } catch {
-                return .failure(.failed, "Couldn't open \(app.name)")
+                return failed(.failed, "Couldn't open \(app.name)")
             }
         case .answer(let text, let language):
-            // The agent asked, so the answer goes to the agent and not onto the user's screen.
-            model.library.record(.init(command: command, kind: .answer, outcome: text))
-            return .init(message: text, action: HistoryItem.Kind.answer.rawValue, language: language)
+            return (.init(message: text, action: HistoryItem.Kind.answer.rawValue, language: language), .init(kind: .answer, text: text))
         case .rememberWord(let word):
             model.library.add(word)
             return done(.word, "Remembered %@", word.text)
         case .saveForLater(let item):
             model.library.saveForLater(item)
             return done(.later, "Saved for later")
-        case .findFile: return .failure(.notAvailable, "Vox can't open files yet")
-        case .startFocus: return .failure(.notAvailable, "Vox can't start focus sessions yet")
+        case .findFile: return failed(.notAvailable, "Vox can't open files yet")
+        case .startFocus: return failed(.notAvailable, "Vox can't start focus sessions yet")
         }
     }
 }

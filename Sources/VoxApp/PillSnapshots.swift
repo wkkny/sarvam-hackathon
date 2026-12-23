@@ -13,9 +13,12 @@ enum PillSnapshots {
             ("5-answer", .answer("रिकर्शन एक ऐसी तकनीक है जिसमें कोई फंक्शन खुद को ही कॉल करता है, जब तक कोई बेस केस न आ जाए।", to: "Recursion kya hota hai?")),
             ("6-choices", .choices("Which app?", choices)), ("7-offer", .offer("No app called Instagram", Choice(title: "Search the web") {})),
             ("8-failure", .failure("Didn't catch that")), ("9-app", .result(.app, "Opened Slack", .milliseconds(148))),
+            ("12-several", .summary([.init(kind: .app, text: "Opened WhatsApp, Discord and Notes"), .init(kind: .site, text: "Searched YouTube"), .init(kind: .app, text: "No app called Instagram", isFailure: true)], .milliseconds(212))),
+            ("13-with-answer", .summary([.init(kind: .app, text: "Opened Calculator"), .init(kind: .answer, text: "Recursion ek technique hai jismein function khud ko call karta hai.")], .milliseconds(301))),
             ("10-later", .result(.later, "Saved for later", .milliseconds(274))), ("11-web", .result(.web, "Searched the web", .milliseconds(291))),
         ]
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        writeAgents(to: folder)
         for (name, state) in states {
             let model = PillModel()
             model.level = -22
@@ -26,6 +29,53 @@ enum PillSnapshots {
                   let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { continue }
             try? png.write(to: folder.appending(path: "\(name).png"))
         }
+    }
+
+    private static func writeAgents(to folder: URL) {
+        func message(_ command: CLIRequest.Command, _ text: String, from: String?, details: String? = nil) -> AgentMessage {
+            var request = CLIRequest(command, text: text)
+            request.from = from
+            request.details = details
+            return AgentMessage(request)!
+        }
+        let report = "## What changed\n\nThe **login** page now uses `Session`. See [the docs](https://example.com).\n\n- 41 tests pass\n- 2 warnings\n  - one is old\n\n```\nswift test --parallel\n```\n\n1. Merge it\n2. Deploy"
+        let ask = message(.ask, "Tests pass. Should I deploy to production?", from: "Claude")
+        let states: [(String, AgentMessage, expanded: Bool, reply: String?)] = [
+            ("20-ask", ask, false, nil), ("21-reply", ask, false, "Haan, kar do"), ("22-say", message(.say, "The build finished with 2 warnings.", from: "ChatGPT", details: report), false, nil),
+            ("23-expanded", message(.ask, "Which of these should I merge first?", from: "Build bot", details: report), true, nil),
+            ("24-longest", message(.ask, String(repeating: "This is a long question. ", count: 20), from: nil, details: report), true, nil),
+        ]
+        for (name, message, isExpanded, reply) in states {
+            let model = PillModel()
+            model.shortcut = "fn"
+            model.level = -22
+            model.isExpanded = isExpanded
+            model.replyingTo = reply == nil ? nil : message
+            model.state = reply.map { .live($0) } ?? .agent(message)
+            // A window, because scrolling text is not drawn by ImageRenderer.
+            let view = NSHostingView(rootView: PillView(model: model).background(Color(white: 0.85)))
+            let window = NSWindow(contentRect: .init(x: -5000, y: -5000, width: 520, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            window.orderFrontRegardless()
+            RunLoop.main.run(until: .now + 0.5)
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "\(name).png"))
+            window.orderOut(nil)
+        }
+        let appModel = AppModel(library: Library(file: nil), setup: ShortcutSetup(trigger: TalkTrigger()), pill: PillModel(), hasKey: true, micStatus: .authorized)
+        let window = MainWindow.make(appModel)
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.setFrameOrigin(.init(x: -5000, y: -5000))
+        window.orderFrontRegardless()
+        appModel.reading = HistoryItem(command: "The build finished with 2 warnings.", kind: .agent, outcome: "Claude", sender: "Claude", details: report)
+        RunLoop.main.run(until: .now + 0.7)
+        if let view = window.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) {
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "25-message.png"))
+        }
+        window.orderOut(nil)
     }
 
     /// Draws the window at each step of changing the shortcut, by sending it key events directly.

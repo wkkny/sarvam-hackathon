@@ -5,7 +5,7 @@ import VoxCore
 ///
 /// `@unchecked Sendable`: all mutable state is touched only on `queue`.
 nonisolated final class Speaker: @unchecked Sendable {
-    static let key = "speaksAnswers"
+    static let key = "speaksAnswers", agentKey = "speaksForAgents"
 
     private let queue = DispatchQueue(label: "vox.speaker", qos: .userInteractive)
     private let format = AVAudioFormat(standardFormatWithSampleRate: Double(Voice.sampleRate), channels: 1)!

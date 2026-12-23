@@ -4,7 +4,7 @@ import os
 /// The Unix socket between the `vox` command and the app. Only this user's programs can connect.
 public enum LocalSocket {
     public static let standardPath = URL.applicationSupportDirectory.appending(path: "Vox/vox.sock").path
-    static let maxMessage = 64 * 1024
+    static let maxMessage = 256 * 1024
 
     static func open() throws -> Int32 {
         let socket = Darwin.socket(AF_UNIX, SOCK_STREAM, 0)
@@ -154,8 +154,21 @@ public final class SocketServer: Sendable {
         LocalSocket.setTimeout(5, on: client)
         DispatchQueue.global(qos: .userInitiated).async { [self] in
             guard let line = try? LocalSocket.readLine(from: client) else { return finish(client) }
+            let work = Task { await answer(line) }
+            let (ended, end) = AsyncStream.makeStream(of: Never.self)
+            // The client sends nothing more, so anything to read means it has gone. Its question goes with it.
+            let gone = DispatchSource.makeReadSource(fileDescriptor: client, queue: .global(qos: .utility))
+            gone.setEventHandler {
+                work.cancel()
+                gone.cancel()
+            }
+            gone.setCancelHandler { end.finish() }
+            gone.activate()
             Task {
-                let reply = await answer(line)
+                let reply = await work.value
+                gone.cancel()
+                // Only close the connection once nothing is watching it.
+                for await _ in ended {}
                 if let data = try? JSONEncoder().encode(reply) { try? LocalSocket.writeLine(data, to: client) }
                 finish(client)
             }

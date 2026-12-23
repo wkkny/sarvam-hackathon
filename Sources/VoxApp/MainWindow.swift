@@ -28,7 +28,9 @@ final class AppModel {
         }
     }
 
-    var page = Page.home
+    var page = Page.home { didSet { reading = nil } }
+    /// A message from an agent, open in place of the page.
+    var reading: HistoryItem?
     var hasKey: Bool
     var micStatus: AVAuthorizationStatus
     let library: Library
@@ -110,13 +112,13 @@ struct MainView: View {
             sidebar
             Rectangle().fill(Color.hairline).frame(width: 1)
             Group {
-                switch model.page {
+                if let item = model.reading { MessagePage(model: model, item: item) } else { switch model.page {
                 case .home: HomePage(model: model)
                 case .history: HistoryPage(model: model)
                 case .later: LaterPage(model: model)
                 case .words: WordsPage(library: model.library)
                 case .settings: SettingsPage(model: model)
-                }
+                } }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }

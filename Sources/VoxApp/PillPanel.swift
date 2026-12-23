@@ -8,12 +8,14 @@ import SwiftUI
 final class PillPanel: NSPanel {
     /// Room for the shadow, and the gap between the pill and the screen edge.
     static let margin: CGFloat = 16
-    private static let area = CGSize(width: 520, height: 380)
+    private static let area = CGSize(width: 520, height: 500)
 
     let model = PillModel()
-    /// Called when the pill appears and when it goes away.
-    var onShown: (Bool) -> Void = { _ in }
-    private var isShown = false { didSet { if isShown != oldValue { onShown(isShown) } } }
+    /// Called when the pill goes away.
+    var onHidden: () -> Void = {}
+    /// Called when Esc should start or stop closing the pill.
+    var onTakesEscape: (Bool) -> Void = { _ in }
+    private var takesEscape = false { didSet { if takesEscape != oldValue { onTakesEscape(takesEscape) } } }
     private var expiry: Task<Void, Never>?
     private var grab: CGSize?
     private var takesKeyboard = false
@@ -50,9 +52,11 @@ final class PillPanel: NSPanel {
             model.position = .saved
             if let screen = NSScreen.underPointer { setFrameOrigin(home(on: screen, at: model.position)) }
         }
+        if case .live = state {} else { model.isWorking = false }
+        model.isExpanded = false
         model.selection = 0
         model.state = state
-        isShown = true
+        takesEscape = state.takesEscape
         takesKeyboard = state.takesKeyboard
         if takesKeyboard { makeKeyAndOrderFront(nil) } else {
             if isKeyWindow { orderOut(nil) }
@@ -65,7 +69,10 @@ final class PillPanel: NSPanel {
         guard isVisible else { return }
         expiry?.cancel()
         model.state = .hidden
-        isShown = false
+        model.isWorking = false
+        model.isExpanded = false
+        takesEscape = false
+        onHidden()
         takesKeyboard = false
         // Hand the keyboard back at once, and let the pill finish shrinking otherwise.
         if isKeyWindow { return orderOut(nil) }
@@ -80,7 +87,7 @@ final class PillPanel: NSPanel {
         guard let lifetime else { return }
         expiry = Task { [weak self] in
             try? await Task.sleep(for: lifetime)
-            while !Task.isCancelled, let model = self?.model, model.isHovered || model.isSpeaking { try? await Task.sleep(for: .milliseconds(400)) }
+            while !Task.isCancelled, let model = self?.model, model.isHovered || model.isSpeaking || model.isExpanded { try? await Task.sleep(for: .milliseconds(400)) }
             if !Task.isCancelled { self?.hide() }
         }
     }

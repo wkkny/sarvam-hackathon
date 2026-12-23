@@ -3,7 +3,7 @@ import Observation
 import VoxCore
 
 struct HistoryItem: Codable, Identifiable {
-    enum Kind: String, Codable { case web, site, app, answer, later, word, unknown }
+    enum Kind: String, Codable { case web, site, app, answer, later, word, agent, unknown }
     var id = UUID()
     var date = Date.now
     let command: String
@@ -12,6 +12,9 @@ struct HistoryItem: Codable, Identifiable {
     let outcome: String
     /// Milliseconds from letting go of the shortcut to done.
     var wait: Int?
+    /// Who said it and the full text, for messages from agents.
+    var sender: String?
+    var details: String?
 }
 
 struct LaterItem: Codable, Identifiable {
@@ -97,7 +100,7 @@ final class Library {
 
     var suggestions: [String] {
         let known = contents.words.map(\.text) + contents.ignoredSuggestions + Keyterms.list(for: .init(apps: []))
-        return WordSuggestions.find(in: contents.history.map(\.command), known: known)
+        return WordSuggestions.find(in: contents.history.filter { $0.kind != .agent }.map(\.command), known: known)
     }
 
     func ignoreSuggestion(_ word: String) { contents.ignoredSuggestions.append(word) }

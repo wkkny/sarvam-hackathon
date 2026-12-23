@@ -3,60 +3,134 @@ import Foundation
 /// What the user typed after `vox`.
 public enum CLIArguments: Equatable {
     case help, version
-    case send(CLIRequest.Command, text: String?)
+    case call(Call)
 
-    public struct Mistake: Error, Equatable { public let message: String }
+    public struct Call: Equatable {
+        public let command: CLIRequest.Command
+        public var text: String?
+        /// A file, or "-" for standard input.
+        public var detailsPath: String?
+        public var from: String?
+        public var language: String?
+        public var wait = false
+        public var timeout = 120
+
+        public init(_ command: CLIRequest.Command, text: String? = nil) {
+            self.command = command
+            self.text = text
+        }
+    }
+
+    public struct Mistake: Error, Equatable {
+        public let message: String
+        public init(message: String) { self.message = message }
+    }
 
     public static let usage = """
     Control the Vox app from the command line.
 
     Usage:
-      vox run <command>   Run a command as if you had said it
+      vox ask <question>  Ask the user, and wait for their spoken reply
+      vox say <text>      Tell the user something, out loud
+      vox run <command>   Run a command as if the user had said it
       vox status          Show whether Vox is ready
 
-    Options:
+    Options for ask and say:
+      --details <file>    Longer Markdown text the user can open. Use - for stdin
+      --from <name>       Who is asking, such as Claude
+      --lang <code>       Language of the text, such as hi-IN. Needed only for an
+                          Indian language written in English letters
+      --timeout <seconds> ask: how long to wait for a reply (default 120)
+      --wait              say: return only when it has been spoken
+
+    Other options:
       --json              Print the result as JSON
       --help              Show this help
       --version           Show the version
 
     Examples:
+      vox ask "Tests pass. Should I deploy to production?"
+      vox say "The build finished with 2 warnings." --details report.md
       vox run "Slack kholo"
-      vox run "YouTube pe Arijit ke gaane"
-      vox run "Recursion kya hota hai?" --json
 
     Exit codes:
       0 done   1 failed   2 wrong usage   3 Vox is not running
-      4 timed out   5 the user declined   6 setup or permission missing
+      4 timed out   5 the user dismissed it   6 setup or permission missing
     """
 
+    private static let languages = ["bn", "en", "gu", "hi", "kn", "ml", "mr", "od", "pa", "ta", "te"]
+
     public static func parse(_ arguments: [String]) throws(Mistake) -> (CLIArguments, json: Bool) {
-        // Everything after "--" is text, even if it starts with a dash.
-        let end = arguments.firstIndex(of: "--")
-        let options = arguments[..<(end ?? arguments.endIndex)]
-        var words: [String] = [], json = false, special: CLIArguments?
-        for argument in options {
+        var words: [String] = [], json = false, special: CLIArguments?, values: [String: String] = [:], wait = false
+        var rest = arguments[...]
+        while let argument = rest.popFirst() {
             switch argument {
             case "--json": json = true
             case "--help", "-h": special = .help
             case "--version": special = .version
+            case "--wait": wait = true
+            case "--details", "--from", "--lang", "--timeout":
+                guard let value = rest.popFirst() else { throw Mistake(message: "\(argument) needs a value") }
+                values[argument] = value
+            // Everything after "--" is text, even if it starts with a dash.
+            case "--":
+                words += rest
+                rest = []
             case _ where argument.hasPrefix("-"): throw Mistake(message: "Unknown option \(argument)")
             default: words.append(argument)
             }
         }
-        if let end { words += arguments[(end + 1)...] }
         if let special { return (special, json) }
         guard let name = words.first else { throw Mistake(message: "Say what to do, such as: vox run \"Slack kholo\"") }
+        if name == "help" { return (.help, json) }
+        guard let command = CLIRequest.Command(rawValue: name) else { throw Mistake(message: "Unknown command \(name)") }
+
         let text = words.dropFirst().joined(separator: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-        switch name {
-        case "help": return (.help, json)
-        case "run":
-            guard !text.isEmpty else { throw Mistake(message: "Give a command to run, such as: vox run \"Slack kholo\"") }
-            guard text.count <= CLIRequest.maxCommandLength else { throw Mistake(message: "Keep the command under \(CLIRequest.maxCommandLength) characters") }
-            return (.send(.run, text: text), json)
-        case "status":
+        let allowed: Set<String> = switch command {
+        case .ask: ["--details", "--from", "--lang", "--timeout"]
+        case .say: ["--details", "--from", "--lang"]
+        case .run, .status: []
+        }
+        if let wrong = values.keys.sorted().first(where: { !allowed.contains($0) }) ?? (wait && command != .say ? "--wait" : nil) {
+            throw Mistake(message: "vox \(name) does not take \(wrong)")
+        }
+        if command == .status {
             guard text.isEmpty else { throw Mistake(message: "vox status takes no text") }
-            return (.send(.status, text: nil), json)
-        default: throw Mistake(message: "Unknown command \(name)")
+            return (.call(.init(.status)), json)
+        }
+        guard !text.isEmpty else { throw Mistake(message: "Give vox \(name) some text") }
+        guard text.count <= command.maxLength else { throw Mistake(message: "Keep the text under \(command.maxLength) characters\(command == .run ? "" : ". Put the rest in --details")") }
+
+        var call = Call(command, text: text)
+        call.wait = wait
+        call.detailsPath = values["--details"]
+        call.from = values["--from"]
+        if let value = values["--lang"] {
+            let code = value.lowercased().split(separator: "-").first.map(String.init) ?? ""
+            guard languages.contains(code) else { throw Mistake(message: "Unknown language \(value). Use one of: \(languages.joined(separator: ", "))") }
+            call.language = "\(code)-IN"
+        }
+        if let value = values["--timeout"] {
+            guard let seconds = Int(value), (5...3600).contains(seconds) else { throw Mistake(message: "--timeout must be 5 to 3600 seconds") }
+            call.timeout = seconds
+        }
+        return (.call(call), json)
+    }
+
+    /// The agent this is running inside, if it says so. Saves agents from naming themselves.
+    public static func sender(in environment: [String: String]) -> String? {
+        if environment["CLAUDECODE"] != nil { return "Claude" }
+        if environment.keys.contains(where: { $0.hasPrefix("CODEX_") }) { return "Codex" }
+        return nil
+    }
+}
+
+extension CLIRequest.Command {
+    public var maxLength: Int {
+        switch self {
+        case .run, .status: CLIRequest.maxCommandLength
+        case .ask: CLIRequest.maxQuestionLength
+        case .say: CLIRequest.maxMessageLength
         }
     }
 }

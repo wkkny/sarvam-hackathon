@@ -51,15 +51,6 @@ Vox is a Mac app that lives in the Dock and the menu bar. Hold a shortcut, say w
 
 Questions about selected text, follow-ups ("no, the older one"), switching browser tabs, command history, MCP server.
 
-### To do
-
-- [ ] **Several commands at once**, such as "open WhatsApp and Discord" or "Slack kholo aur YouTube pe Arijit chala do". Applies to voice and `vox run`.
-  - Today the router allows only one tool per command (`parallel_tool_calls: false`, "exactly one tool"). Allow several, up to five, and run them in the order spoken.
-  - Check every action before running any. If one part is not understood, say so and still run the rest.
-  - The pill shows one result for all of them, such as "Opened WhatsApp and Discord", and names any that failed.
-  - If one part matches several apps or files, run the others first, then ask.
-  - Measure first: a single command must not get slower, and "bread and butter recipe" must stay one search.
-
 ### Not building
 
 Deleting files, sending messages, shell commands, wake word, searching inside documents by meaning, Windows or mobile versions, accounts, cloud sync.
@@ -71,7 +62,7 @@ Deleting files, sending messages, shell commands, wake word, searching inside do
 1. **Key down:** at the same time, show the overlay, start the microphone and open the speech connection. Show "Listening" only when the first audio arrives. Buffer audio until the connection is ready.
 2. **While held:** stream audio and show partial text.
 3. **Key up:** stop recording and request the final transcript.
-4. **Route** the final transcript to one action.
+4. **Route** the final transcript to one action, or several if the user asked for several things.
 5. **Run** it, show the result and response time, then hide the overlay after a short delay.
 
 Rules:
@@ -85,7 +76,7 @@ Rules:
 - Recording stops automatically at 30 seconds, with a countdown from 25. This is our limit, chosen so the fallback endpoint always works.
 - A new key press cancels any answer being spoken.
 
-**One recording, at most one action:**
+**One recording runs once:**
 
 - Each recording has an ID and a destination (command or agent reply), both fixed at key down.
 - Accept the first successful final transcript for that ID and ignore any later one, such as a slow realtime result after the fallback.
@@ -272,12 +263,17 @@ Keep the full recording until a transcript succeeds, so the fallback has all of 
 
 Every command goes to `sarvam-105b-conversations`. There are no phrase rules on the Mac: in testing, the LLM added only about 130 ms.
 
-- Every action, including `answer`, is a tool, with `tool_choice: "auto"`, `parallel_tool_calls: false` and `temperature: 0`.
+- Every action, including `answer`, is a tool, with `tool_choice: "auto"`, `parallel_tool_calls: true` and `temperature: 0`.
 - `answer` takes `language` (such as `hi-IN`, used to pick the voice) and `text`. If the language is missing or unsupported, show the text without speaking it.
 - **Fixed answer language:** rename the tool to match, such as `answer_in_telugu`, with only a `text` field, and add one line to the prompt. Describing the language in the field alone was ignored, and a field named `text_in_telugu` was sometimes dropped from the reply. With the renamed tool, 48 of 48 answers were in the right language (4 questions in each of 12 languages, 23 Dec). Only the script was checked, not the quality of the writing.
+- **Several things at once**, such as "open WhatsApp and Discord" or "Slack kholo aur YouTube pe Arijit chala do":
+  - Up to five, run in the order spoken. The pill lists what happened, with failures in red. Any answer comes last and is spoken.
+  - Parts that make no sense, or go over five, are left out and the user is told. If a name matches several apps, run the rest first, then ask.
+  - Allowing this did not slow down single commands (23 Dec): most still took 115 to 150 ms. All 15 single commands tested stayed single, including "bread and butter recipe" and "Arijit aur Shreya ke gaane". All 11 with several parts were split.
+  - **Known problem:** when one part is a question, the model sometimes drops it without saying so, or turns it into a web search. "Calculator kholo aur batao 2+2 kya hai" only opened Calculator.
 - **Incomplete replies:** Sarvam sometimes returns a tool call without its arguments. Ask once more before giving up.
 - A plain text reply is invalid and is never shown or spoken. In testing, the LLM replied "I've saved a reminder" without calling the tool.
-- The prompt must say: always call exactly one tool; never say something is done, saved or opened; anything live is `web_search`, even if details are missing; never ask a follow-up question.
+- The prompt must say: always call a tool; most commands need exactly one; call one for each separate thing the user asks for, in order; "and" inside one search or question does not split it; never say something is done, saved or opened; anything live is `web_search`, even if details are missing; never ask a follow-up question.
 - Do not use `tool_choice: "required"`. It sometimes returned long runs of blank output.
 - Set `max_tokens`. Treat a rate limit error (429) like an invalid reply.
 - Run a tool only when its arguments are complete and valid.
@@ -314,8 +310,8 @@ Send the goal and the request as `state`, with one yes/no (`noul`) question: "Is
 
 | Command | Result |
 |---|---|
-| `vox ask <question> [--timeout 120] [--lang hi-IN] [--from <name>]` | Speak and show the question, wait for a voice reply, return it |
-| `vox say <text> [--lang hi-IN] [--wait]` | Speak a message. Returns at once unless `--wait` is given |
+| `vox ask <question> [--timeout 120] [--details <file>] [--lang hi-IN] [--from <name>]` | Speak and show the question, wait for a voice reply, return it |
+| `vox say <text> [--details <file>] [--lang hi-IN] [--from <name>] [--wait]` | Speak a message. Returns at once unless `--wait` is given |
 | `vox run <command>` | Run a typed command as if spoken. Answers are returned as text, not spoken |
 | `vox find <query> [--limit 10]` | Return matching files without opening them |
 | `vox focus start <minutes> [--goal <text>]` | Start a session |
@@ -324,10 +320,10 @@ Send the goal and the request as `state`, with one yes/no (`noul`) question: "Is
 
 Every command accepts `--json`, which prints the result or the error as JSON on stdout. Without it, results go to stdout and errors to stderr. Messages are always in English, except answers.
 
-`run` and `status` are built. The rest are planned.
+`run`, `status`, `say` and `ask` are built. The rest are planned.
 
 ```json
-{ "ok": true, "transcript": "haan, kar do", "language": "hi-IN" }
+{ "ok": true, "transcript": "haan, kar do" }
 ```
 
 ```json
@@ -349,10 +345,16 @@ Every command accepts `--json`, which prints the result or the error as JSON on 
 - `ask` never starts the microphone. It shows the question, labelled as coming from an agent, and the user holds the shortcut to reply.
 - The pill shows the icon of the agent's app, such as Claude or ChatGPT, read from the installed app. Without one, it shows an orange dot with a terminal symbol. Icons are not bundled. `--from` only sets a label: any program can claim a name, so it never grants anything.
 - While a question is open, the next recording is the reply, not a command. The overlay shows a distinct colour and "Replying to *name*".
-- The question never takes the keyboard. A Dismiss button closes it with exit code 5.
+- The question never takes the keyboard. Its close button dismisses it with exit code 5. Esc does not, because a question can wait for minutes and other apps need Esc. Esc during a reply stops only the reply.
+- A question must be on screen for half a second before the next recording counts as its reply. This way, a command the user was already starting is not taken as an answer.
+- A reply is never run as a command, even if the agent has stopped waiting.
+- **Long messages:** Vox speaks and shows up to 240 characters, in whole sentences. **Read more** opens the rest in the pill, and **Open in Vox** shows it in the window. Agents should write a short text and put the rest in `--details`, as Markdown, up to 50 KB. A question is always shown whole.
+- Links in details show their address but cannot be clicked. Invisible characters that could disguise text are removed.
+- Without `--from`, the CLI uses the agent it is running inside, for Claude Code and Codex.
+- **Speak for agents** in Settings turns off the voice. Messages still show.
 - Starting a recording stops the question being spoken.
 - If nothing is heard, the question stays open so the user can try again.
-- Questions queue, up to five, and appear one at a time. The timeout includes time in the queue. Further questions fail at once.
+- Messages queue, up to five, and appear one at a time, never over the user's own command. The timeout includes time in the queue. Further messages fail at once.
 - If the agent disconnects or times out, remove its question immediately.
 - Limit questions to 500 characters and `say` to 3,500.
 - `run` has the same limits as voice, and the focus check applies. If the user is asked and saves the item for later, return exit code 5.
@@ -364,7 +366,7 @@ Every command accepts `--json`, which prints the result or the error as JSON on 
 
 - Unix socket in `~/Library/Application Support/Vox/`, in a folder only the user can access. Also check that the connecting process belongs to the same user.
 - Folder mode `0700`, socket mode `0600`, and `getpeereid` for the user check. Any program running as the user can still connect, so the app validates every action.
-- One JSON request and one JSON response per connection, each ending in a newline, 64 KB at most, with a protocol version and request ID.
+- One JSON request and one JSON response per connection, each ending in a newline, 256 KB at most, with a protocol version and request ID.
 - Handle connections concurrently, so `status` works while an `ask` is waiting. Remove a stale socket at launch.
 - The CLI ships inside the app, in `Contents/Helpers`. Settings links it to `~/.local/bin/vox`, and never replaces a file that isn't ours.
 - If a sandbox blocks the socket, the CLI says so and returns exit code 6.

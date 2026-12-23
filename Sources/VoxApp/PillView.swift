@@ -1,4 +1,5 @@
 import SwiftUI
+import VoxCore
 
 /// One pill that grows and shrinks to fit what it is showing.
 struct PillView: View {
@@ -24,6 +25,7 @@ struct PillView: View {
         switch model.state {
         case .live(let text): "voice \(text)"
         case .listening(let isReady): "voice \(isReady)"
+        case .agent: "\(model.state.kind) \(model.isExpanded)"
         default: model.state.kind
         }
     }
@@ -64,7 +66,7 @@ struct PillView: View {
 
     private var isTall: Bool {
         switch model.state {
-        case .choices, .answer: true
+        case .choices, .answer, .agent, .summary: true
         default: false
         }
     }
@@ -84,6 +86,23 @@ struct PillView: View {
                 }
             }
             .font(Typeface.sans.font(15)).lineLimit(1).fixedSize()
+        case .summary(let lines, let elapsed):
+            VStack(alignment: .leading, spacing: 8) {
+                ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
+                    HStack(alignment: .top, spacing: 10) {
+                        Badge(icon: line.isFailure ? "exclamationmark" : line.kind == .answer && model.isSpeaking ? "speaker.wave.2.fill" : line.kind.icon,
+                              color: line.isFailure ? .pillError : line.kind.pillColor)
+                        Text(line.text).font(Typeface.sans.font(15, weight: line.kind == .answer ? 400 : 500)).lineSpacing(3)
+                            .fixedSize(horizontal: false, vertical: true).padding(.top, 3)
+                        Spacer(minLength: 0)
+                        if index == 0, let elapsed {
+                            Text("\(elapsed / .seconds(1), format: .number.precision(.fractionLength(2))) s").font(Typeface.sans.font(15))
+                                .foregroundStyle(Color.pillQuiet).monospacedDigit().padding(.top, 3)
+                        }
+                    }
+                }
+            }
+            .frame(width: 340, alignment: .leading)
         case .answer(let text, let question):
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
@@ -108,6 +127,7 @@ struct PillView: View {
                 .accessibilityLabel(choice.title)
             }
             .font(Typeface.sans.font(15)).fixedSize()
+        case .agent(let message): agent(message)
         case .hint(let message): Text(message).font(Typeface.sans.font(15, weight: 500)).fixedSize()
         case .failure(let message):
             HStack(spacing: 10) {
@@ -118,9 +138,37 @@ struct PillView: View {
         }
     }
 
+    private func agent(_ message: AgentMessage) -> some View {
+        let sender = message.sender == AgentMessage.unknownSender ? L("An agent") : message.sender
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                AgentBadge(message: message, isSpeaking: model.isSpeaking)
+                Text(message.isQuestion ? L("%@ asks", sender) : sender).font(Typeface.sans.font(14)).foregroundStyle(Color.pillQuiet).lineLimit(1)
+            }
+            Text(message.text).font(Typeface.sans.font(15, weight: 500)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            if model.isExpanded, let details = message.details {
+                ScrollView { MarkdownText(text: details).padding(.trailing, 8) }.frame(height: 170)
+            }
+            if message.isQuestion || message.details != nil {
+                HStack(spacing: 12) {
+                    if message.isQuestion { Text(L("Hold %@ to reply", model.shortcut)).font(Typeface.sans.font(13)).foregroundStyle(Color.pillQuiet) }
+                    Spacer(minLength: 0)
+                    if message.details != nil {
+                        Button(model.isExpanded ? L("Open in Vox") : L("Read more")) {
+                            if model.isExpanded { model.onOpen(message) } else { model.isExpanded = true }
+                        }
+                        .buttonStyle(CapsuleButton())
+                    }
+                }
+            }
+        }
+        .frame(width: model.isExpanded ? 420 : 340, alignment: .leading).padding(.bottom, 2)
+    }
+
     private func voice(_ text: String, dim: Bool) -> some View {
         HStack(spacing: 11) {
-            Waveform(level: model.level, isWorking: model.isWorking)
+            if let message = model.replyingTo { AgentBadge(message: message, isSpeaking: false) }
+            Waveform(level: model.level, isWorking: model.isWorking, color: model.replyingTo == nil ? .white : HistoryItem.Kind.agent.pillColor)
             if !text.isEmpty {
                 // Long commands keep their newest words in view.
                 Text(text.count > 90 ? "…" + text.suffix(88).drop { $0 != " " }.dropFirst() : text).font(Typeface.sans.font(15, weight: 500))
@@ -176,7 +224,7 @@ struct PillView: View {
         }
         .buttonStyle(.plain)
         .accessibilityLabel(L("Dismiss"))
-        .help(L("Dismiss (Esc)"))
+        .help(model.state.takesEscape ? L("Dismiss (Esc)") : L("Dismiss"))
     }
 
     private var alignment: Alignment {
@@ -203,6 +251,7 @@ private func - (a: CGSize, b: CGSize) -> CGSize { .init(width: a.width - b.width
 private struct Waveform: View {
     let level: Double
     let isWorking: Bool
+    var color = Color.white
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -215,7 +264,7 @@ private struct Waveform: View {
             }
         }
         .frame(width: 25, height: 20)
-        .foregroundStyle(isWorking ? Color.white.opacity(0.6) : Color.white)
+        .foregroundStyle(color.opacity(isWorking ? 0.6 : 1))
         .accessibilityHidden(true)
     }
 
@@ -234,6 +283,20 @@ private struct CapsuleButton: ButtonStyle {
         configuration.label.font(Typeface.sans.font(13, weight: 500)).foregroundStyle(.black)
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(.white.opacity(configuration.isPressed ? 0.75 : 1), in: .capsule)
+    }
+}
+
+/// The agent's app icon, or an orange dot if it has none.
+private struct AgentBadge: View {
+    let message: AgentMessage
+    let isSpeaking: Bool
+
+    var body: some View {
+        if let icon = AgentIcon.image(for: message.sender) {
+            Image(nsImage: icon).resizable().frame(width: 28, height: 28).accessibilityHidden(true)
+        } else {
+            Badge(icon: isSpeaking ? "speaker.wave.2.fill" : HistoryItem.Kind.agent.icon, color: HistoryItem.Kind.agent.pillColor)
+        }
     }
 }
 
