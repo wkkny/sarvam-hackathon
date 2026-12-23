@@ -80,7 +80,7 @@ final class PillPanel: NSPanel {
         guard let lifetime else { return }
         expiry = Task { [weak self] in
             try? await Task.sleep(for: lifetime)
-            while !Task.isCancelled, self?.model.isHovered == true { try? await Task.sleep(for: .milliseconds(400)) }
+            while !Task.isCancelled, let model = self?.model, model.isHovered || model.isSpeaking { try? await Task.sleep(for: .milliseconds(400)) }
             if !Task.isCancelled { self?.hide() }
         }
     }

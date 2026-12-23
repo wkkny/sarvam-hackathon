@@ -8,6 +8,8 @@ final class CommandController {
     private let pill: PillPanel
     private let model: AppModel
     private let recorder = Recorder()
+    private let speaker = Speaker()
+    private var speech: Task<Void, Never>?
     private let openSettings: () -> Void
     private let trigger: TalkTrigger
     private var client: SarvamClient?
@@ -18,6 +20,8 @@ final class CommandController {
     private var command: Task<Void, Never>?
     private var holdWatch: Task<Void, Never>?
     private var isRecording = false
+    /// The user said the command, so an answer may be spoken too.
+    private var isSpoken = false
     private var router: GuessingRouter?
     private var liveText = ""
     private var timing = Timing()
@@ -32,6 +36,7 @@ final class CommandController {
     func start() {
         reloadKey()
         recorder.prepare()
+        speaker.prepare()
         model.onKeyChange = { [weak self] in self?.reloadKey() }
         model.askForMicrophone = { [weak self] in self?.askForMicrophone() }
         model.run = { [weak self] in self?.run(typed: $0) }
@@ -56,6 +61,8 @@ final class CommandController {
     private func keyDown() {
         guard !isRecording, !model.setup.handleTestPress() else { return }
         command?.cancel()
+        // First, so the microphone does not hear Vox.
+        stopSpeaking()
         guard let client else {
             pill.show(.failure(L("Add your Sarvam API key first")))
             openSettings()
@@ -65,6 +72,7 @@ final class CommandController {
 
         timing = Timing()
         isRecording = true
+        isSpoken = true
         pill.show(.listening(isReady: false))
         watchHold()
 
@@ -125,6 +133,8 @@ final class CommandController {
     private func run(typed text: String) {
         guard let client, !isRecording else { return }
         command?.cancel()
+        stopSpeaking()
+        isSpoken = false
         timing = Timing()
         let words = WordBook(model.library.words)
         let router = GuessingRouter(router: Router(client: client, answersIn: .saved), words: words)
@@ -160,6 +170,7 @@ final class CommandController {
 
     private func cancel() {
         command?.cancel()
+        stopSpeaking()
         if let router { Task { await router.cancel() } }
         router = nil
         endRecording()
@@ -245,10 +256,15 @@ final class CommandController {
                     }
                 }))
             }
-        case .answer(let text, _):
+        case .answer(let text, let language):
             timing.mark(.action)
             record(transcript, .answer, text)
-            finish(.answer(text, to: transcript))
+            pill.show(.answer(text, to: transcript))
+            if isSpoken, UserDefaults.standard.object(forKey: Speaker.key) as? Bool ?? true, let client, let voice = Voice(for: text, language: language) {
+                speak(client.speech(text, voice: voice))
+            } else {
+                timing.save()
+            }
         case .findFile: pill.show(.hint(L("Opening files is coming next")))
         case .startFocus: pill.show(.hint(L("Focus sessions are coming soon")))
         case .rememberWord(let word):
@@ -262,6 +278,30 @@ final class CommandController {
             record(transcript, .later, L("Saved for later"))
             finish(.result(.later, L("Saved for later"), elapsed))
         }
+    }
+
+    /// The text is already on screen, so if speech fails there is nothing more to say.
+    private func speak(_ sound: AsyncThrowingStream<Data, any Error>) {
+        stopSpeaking()
+        let timing = timing
+        pill.model.isSpeaking = true
+        speech = Task { [speaker, weak self] in
+            do {
+                try await speaker.play(sound) {
+                    var timing = timing
+                    timing.mark(.speech)
+                    timing.save()
+                }
+            } catch { NSLog("Vox: speech failed: \(VoxError(error).message)") }
+            guard !Task.isCancelled else { return }
+            self?.pill.model.isSpeaking = false
+        }
+    }
+
+    private func stopSpeaking() {
+        speech?.cancel()
+        speech = nil
+        pill.model.isSpeaking = false
     }
 
     private func open(_ url: URL, title: String, kind: HistoryItem.Kind, _ transcript: String) {

@@ -5,6 +5,7 @@ struct SettingsPage: View {
     @Bindable var model: AppModel
     @AppStorage(PillPosition.key) private var position = PillPosition.bottom
     @AppStorage(AnswerLanguage.key) private var language = AnswerLanguage.spoken
+    @AppStorage(Speaker.key) private var speaksAnswers = true
     @AppStorage(DockIcon.key) private var hidesDockIcon = false
     @State private var key = ""
     @State private var status: Status = .idle
@@ -32,6 +33,9 @@ struct SettingsPage: View {
             }
             ControlRow(name: L("Answer language"), detail: L("Auto-detect uses the language you speak.")) {
                 Dropdown(name: L("Answer language"), options: AnswerLanguage.allCases.map { ($0, $0 == .spoken ? L("Auto-detect") : $0.title) }, selection: $language)
+            }
+            ControlRow(name: L("Speak answers"), detail: L("When you ask out loud.")) {
+                Toggle(L("Speak answers"), isOn: $speaksAnswers).labelsHidden().toggleStyle(VoxSwitch())
             }
             ControlRow(name: L("Pill position")) {
                 Segments(name: L("Pill position"), options: PillPosition.allCases.map { ($0, $0.shortTitle) }, selection: $position)

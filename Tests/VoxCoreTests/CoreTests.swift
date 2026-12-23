@@ -265,3 +265,15 @@ func leavesOtherCommandsAlone(command: String) {
     #expect(await send(.init(.status)).message == "new")
     next.stop()
 }
+
+@Test func picksTheVoiceFromTheScript() {
+    #expect(Voice.language(of: "Recursion is a function.", stated: "en-IN") == "en-IN")
+    #expect(Voice.language(of: "Recursion ek concept hai.", stated: "hi-IN") == "hi-IN")
+    #expect(Voice.language(of: "रिकर्शन एक programming concept है।", stated: "en-IN") == "hi-IN")
+    #expect(Voice.language(of: "महाराष्ट्राची राजधानी मुंबई आहे.", stated: "mr-IN") == "mr-IN")
+    #expect(Voice.language(of: "ଓଡ଼ିଶାର ରାଜଧାନୀ।", stated: "or-IN") == "od-IN")
+    #expect(Voice.language(of: "C'est la vie", stated: "fr-FR") == nil)
+    #expect(Voice.language(of: "Hello", stated: nil) == nil)
+    // Every answer language has a voice.
+    for language in AnswerLanguage.allCases where language != .spoken { #expect(Voice(for: "Vox", language: language.tag) != nil, "\(language)") }
+}

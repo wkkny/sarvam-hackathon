@@ -99,6 +99,8 @@ final class PillModel {
     var level = -96.0
     /// Speaking has ended and the command is being worked out.
     var isWorking = false
+    /// The answer on screen is being read aloud.
+    var isSpeaking = false
     var secondsLeft: Int?
     var selection = 0
     var isHovered = false

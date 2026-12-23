@@ -153,7 +153,9 @@ The look, and the reasons for it, are in [design.md](design.md).
 - **Theme** sets the window's colours: Mono, Tokyo Night, Catppuccin, Nord, GitHub or Gruvbox, each in light and dark. **Appearance** follows the Mac, or is always light or dark. The pill is black in every theme, with a colour for each kind of action.
 - This setting changes answers only. **App language** is separate: it sets the text of the window, pill and menu, in the same 12 languages, and follows the Mac's language by default. It changes at once, without a restart.
 - Translations are in `Resources/Languages`, one file per language, with the English text as the key. Hindi and Hinglish were written by hand. The other nine came from `sarvam-105b` and `sarvam-105b-conversations`, then had errors corrected. None has been checked by a native speaker. A test fails if any language is missing a string.
-- Text appears first. Speech starts once the first sentence is complete, without waiting for the rest. Speech can be turned off.
+- Text appears first. Speech starts as soon as the first sound arrives, about 150 ms later. Answers are spoken only when the user asked out loud, and never for `vox run`. **Speak answers** in Settings turns it off.
+- Pressing the shortcut, Esc or the close button stops the voice at once. The pill stays while Vox is speaking, and its dot shows a speaker.
+- If speech fails, the text is already on screen, so show no error.
 - Write Indian-language words in their native script, which Bulbul pronounces best.
 - Anything that depends on current information (scores, prices, news, weather) becomes a web search. The model has no built-in web access. The routing prompt says so explicitly, and the test phrases check it.
 
@@ -301,7 +303,10 @@ Send the goal and the request as `state`, with one yes/no (`noul`) question: "Is
 ### Spoken output
 
 - Always send the model, language, voice, `output_audio_codec=linear16` and sample rate.
-- `bulbul:v4-flash` voices cover nine languages. Use `bulbul:v3` for Malayalam and Odia. For all others, show text only.
+- Use `bulbul:v4-flash` for all 11 languages. It has its own voices for nine. Malayalam and Odia use a Hindi voice, which Sarvam's docs allow. For any other language, show text only.
+- Pick the voice from the script of the text. Use the language the LLM states only for Latin letters, and to tell Marathi from Hindi.
+- Hinglish is sent as written. Sarvam's docs warn that Hindi in English letters sounds worse, but converting it to Devanagari first took about 800 ms. In a test, Sarvam's own speech recognition heard a spoken Hinglish sentence back correctly.
+- `linear16` streams raw samples with no file header.
 - Set a calm voice. The v4 default is an advertising voice.
 - Limit is 3,500 characters per streaming request.
 

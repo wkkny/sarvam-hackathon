@@ -87,7 +87,7 @@ struct PillView: View {
         case .answer(let text, let question):
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
-                    Badge(icon: HistoryItem.Kind.answer.icon, color: HistoryItem.Kind.answer.pillColor)
+                    Badge(icon: model.isSpeaking ? "speaker.wave.2.fill" : HistoryItem.Kind.answer.icon, color: HistoryItem.Kind.answer.pillColor)
                     Text(question).font(Typeface.sans.font(15, weight: 500)).lineLimit(1).truncationMode(.tail)
                 }
                 Text(text).font(Typeface.sans.font(15)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)

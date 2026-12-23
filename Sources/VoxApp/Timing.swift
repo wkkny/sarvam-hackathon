@@ -2,7 +2,7 @@ import Foundation
 
 /// When each step of a command happened. Saved without any transcript.
 struct Timing {
-    enum Step: String { case firstAudio, firstPartial, keyUp, transcript, route, action }
+    enum Step: String { case firstAudio, firstPartial, keyUp, transcript, route, action, speech }
 
     private let start = ContinuousClock.now
     private var marks: [Step: Duration] = [:]
