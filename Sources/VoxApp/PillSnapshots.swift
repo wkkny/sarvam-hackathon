@@ -9,10 +9,11 @@ enum PillSnapshots {
         let states: [(String, PillState)] = [
             ("1-listening", .listening(isReady: true)), ("2-live", .live("YouTube pe Arijit ke gaane laga do")),
             ("3-long", .live("Mujhe kal shaam wali meeting ke notes chahiye aur uske baad wala budget sheet bhi kholo please, jo maine Priya ke saath banaya tha")),
-            ("4-result", .result("Opened YouTube", .milliseconds(312))),
-            ("5-answer", .answer("रिकर्शन एक ऐसी तकनीक है जिसमें कोई फंक्शन खुद को ही कॉल करता है, जब तक कोई बेस केस न आ जाए।")),
+            ("4-result", .result(.site, "Searched YouTube", .milliseconds(312))),
+            ("5-answer", .answer("रिकर्शन एक ऐसी तकनीक है जिसमें कोई फंक्शन खुद को ही कॉल करता है, जब तक कोई बेस केस न आ जाए।", to: "Recursion kya hota hai?")),
             ("6-choices", .choices("Which app?", choices)), ("7-offer", .offer("No app called Instagram", Choice(title: "Search the web") {})),
-            ("8-failure", .failure("Didn't catch that")),
+            ("8-failure", .failure("Didn't catch that")), ("9-app", .result(.app, "Opened Slack", .milliseconds(148))),
+            ("10-later", .result(.later, "Saved for later", .milliseconds(274))), ("11-web", .result(.web, "Searched the web", .milliseconds(291))),
         ]
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (name, state) in states {
@@ -106,6 +107,19 @@ enum PillSnapshots {
                 print(name, page.rawValue, "window", window.frame.size, "bar", window.frame.height - window.contentLayoutRect.height, "columns", columns)
                 view.cacheDisplay(in: view.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "page-\(name)-\(page.rawValue).png"))
+            }
+            // Change the theme with the window open, as in Settings, so a view that misses the change shows up here.
+            if name != "empty" {
+                for theme in Theme.allCases {
+                    Look.shared.theme = theme
+                    for page in [AppModel.Page.home, .settings] {
+                        model.page = page
+                        RunLoop.main.run(until: .now + 0.4)
+                        guard let view = window.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                        view.cacheDisplay(in: view.bounds, to: rep)
+                        try? rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "theme-\(theme.rawValue)-\(name)-\(page.rawValue).png"))
+                    }
+                }
             }
             window.orderOut(nil)
         }

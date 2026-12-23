@@ -9,7 +9,7 @@ struct HistoryRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
-            Icon(name: icon).foregroundStyle(Color.quiet)
+            Icon(name: item.kind.icon).foregroundStyle(Color.accent)
             VStack(alignment: .leading, spacing: 2) {
                 Text(item.command).role(.label)
                 Text(item.outcome).role(.small).foregroundStyle(Color.quiet).lineSpacing(2)
@@ -36,18 +36,6 @@ struct HistoryRow: View {
             if let delete { Button(L("Delete"), role: .destructive, action: delete) }
         }
         .accessibilityAction(named: L("Run again"), runAgain)
-    }
-
-    private var icon: String {
-        switch item.kind {
-        case .web: "globe"
-        case .site: "magnifyingglass"
-        case .app: "macwindow"
-        case .answer: "text.bubble"
-        case .later: "bookmark"
-        case .word: "character.book.closed"
-        case .unknown: "questionmark.circle"
-        }
     }
 }
 

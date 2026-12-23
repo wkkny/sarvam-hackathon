@@ -1,31 +1,7 @@
 import AppKit
 import SwiftUI
 
-// Vox's look: Boska for headings, Geist for everything else, black and white. Colour appears only where it means something.
-
-extension Color {
-    static let canvas = dynamic(0xFFFFFF, 0x000000)
-    static let ink = dynamic(0x171717, 0xEDEDED)
-    static let quiet = dynamic(0x4D4D4D, 0xA1A1A1)
-    static let faint = dynamic(0x737373, 0x8F8F8F)
-    static let hairline = dynamic(0xEAEAEA, 0x2E2E2E)
-    static let edge = dynamic(0xC9C9C9, 0x454545)
-    static let wash = dynamic(0xF2F2F2, 0x1A1A1A)
-    static let danger = dynamic(0xCB2A2F, 0xFF6166)
-    static let good = dynamic(0x107D32, 0x62C073)
-    static let caution = Color(nsColor: .init(hex: 0xFFB224))
-
-    private static func dynamic(_ light: Int, _ dark: Int) -> Color {
-        Color(nsColor: NSColor(name: nil) { NSColor(hex: $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? dark : light) })
-    }
-}
-
-extension NSColor {
-    nonisolated convenience init(hex: Int) {
-        self.init(srgbRed: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, alpha: 1)
-    }
-    static let canvas = NSColor(Color.canvas)
-}
+// Vox's look: Boska for headings, Switzer for descriptions, Geist for everything else. Colours are in Look.swift.
 
 /// Loads a bundled font at any weight. macOS fills in scripts it lacks, such as Devanagari.
 enum Typeface: String {
@@ -150,22 +126,31 @@ struct ControlRow<Control: View, Below: View>: View {
         VStack(alignment: .leading, spacing: 8) {
             // Some languages need more room, so the control moves below the name when both do not fit.
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 16) {
-                    title
-                    HStack(spacing: 8) { control }.frame(maxWidth: .infinity, alignment: .trailing)
+                if detail == nil {
+                    HStack(spacing: 16) {
+                        title
+                        HStack(spacing: 8) { control }.frame(maxWidth: .infinity, alignment: .trailing)
+                    }
+                    .frame(minHeight: 36)
+                } else {
+                    // The help text wraps beside the control, never under it.
+                    HStack(spacing: 24) {
+                        VStack(alignment: .leading, spacing: 2) { title; help.frame(minWidth: 200, idealWidth: 200, maxWidth: 380, alignment: .leading) }
+                        Spacer(minLength: 0)
+                        HStack(spacing: 8) { control }.layoutPriority(1)
+                    }
                 }
-                .frame(minHeight: 36)
                 VStack(alignment: .leading, spacing: 8) {
-                    title
+                    VStack(alignment: .leading, spacing: 2) { title; help }
                     HStack(spacing: 8) { control }
                 }
             }
-            if let detail {
-                Text(detail).role(.small).foregroundStyle(Color.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 560, alignment: .leading).padding(.top, -6)
-            }
             below
         }
+    }
+
+    @ViewBuilder private var help: some View {
+        if let detail { Text(detail).role(.small).foregroundStyle(Color.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true) }
     }
 
     private var title: some View { Text(name).role(.heading).fixedSize().accessibilityAddTraits(.isHeader) }
@@ -235,14 +220,14 @@ struct VoxButton: ButtonStyle {
         private var text: Color {
             guard isEnabled else { return .faint }
             return switch kind {
-            case .primary: .canvas
+            case .primary: .onAccent
             case .secondary: .ink
             case .plain: isHovered || configuration.isPressed ? .ink : .quiet
             }
         }
         private var fill: Color {
             switch kind {
-            case .primary: isEnabled ? .ink.opacity(configuration.isPressed ? 0.75 : isHovered ? 0.88 : 1) : .wash
+            case .primary: isEnabled ? .accent.opacity(configuration.isPressed ? 0.75 : isHovered ? 0.88 : 1) : .wash
             case .secondary: isEnabled && configuration.isPressed ? .hairline : isEnabled && isHovered ? .wash : .canvas
             case .plain: .clear
             }
@@ -271,7 +256,7 @@ struct VoxField: View {
         .textFieldStyle(.plain).labelsHidden().font(Typeface.sans.font(14)).focused($isFocused)
         .padding(.horizontal, 10).frame(height: 36)
         .background(Color.canvas, in: .rect(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(isFocused ? Color.ink : .edge))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(isFocused ? Color.accent : .edge))
         .contentShape(.rect)
         .onTapGesture { isFocused = true }
     }
@@ -290,8 +275,8 @@ struct VoxSwitch: ToggleStyle {
     }
 
     private func track(_ isOn: Bool) -> some View {
-        Capsule().fill(isOn ? Color.ink : .edge).frame(width: 36, height: 20)
-            .overlay(alignment: isOn ? .trailing : .leading) { Circle().fill(Color.canvas).padding(2) }
+        Capsule().fill(isOn ? Color.accent : .edge).frame(width: 36, height: 20)
+            .overlay(alignment: isOn ? .trailing : .leading) { Circle().fill(isOn ? Color.onAccent : .canvas).padding(2) }
     }
 }
 
@@ -369,7 +354,7 @@ struct Keycaps: View {
     }
 
     private var fill: Color {
-        if isActive { return .ink }
+        if isActive { return .accent }
         if case .headline = size { return .wash }
         return .canvas
     }
@@ -383,9 +368,9 @@ struct Keycaps: View {
                     .font(Typeface.sans.font(metrics.text, weight: 500)).tracking(0)
                     .padding(.horizontal, metrics.padding)
                     .frame(minWidth: metrics.height, minHeight: metrics.height)
-                    .foregroundStyle(isActive ? Color.canvas : .ink)
+                    .foregroundStyle(isActive ? Color.onAccent : .ink)
                     .background(fill, in: .rect(cornerRadius: metrics.radius))
-                    .overlay(RoundedRectangle(cornerRadius: metrics.radius).strokeBorder(isActive ? Color.ink : .edge))
+                    .overlay(RoundedRectangle(cornerRadius: metrics.radius).strokeBorder(isActive ? Color.accent : .edge))
             }
         }
         .accessibilityElement(children: .combine)

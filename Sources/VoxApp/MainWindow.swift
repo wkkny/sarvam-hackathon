@@ -123,7 +123,7 @@ struct MainView: View {
         .font(TextRole.body.font)
         .environment(\.locale, Localizer.shared.locale)
         .foregroundStyle(Color.ink)
-        .tint(.ink)
+        .tint(.accent)
         .frame(minWidth: 720, maxWidth: 960, minHeight: 480, maxHeight: 720)
         .background(Color.canvas)
     }
@@ -139,6 +139,7 @@ struct MainView: View {
         // Leaves room for the window buttons.
         .padding(.top, 48).padding(.horizontal, 8)
         .frame(width: 152)
+        .background(Color.sidebar)
     }
 }
 
@@ -153,11 +154,9 @@ private struct SidebarRow: View {
     var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                Group {
-                    Icon(name: icon)
-                    Text(title).font(Typeface.sans.font(14, weight: isSelected ? 500 : 400))
-                }
-                .foregroundStyle(isSelected || isHovered ? Color.ink : .quiet)
+                Icon(name: icon).foregroundStyle(isSelected ? Color.accent : isHovered ? .ink : .quiet)
+                Text(title).font(Typeface.sans.font(14, weight: isSelected ? 500 : 400))
+                    .foregroundStyle(isSelected || isHovered ? Color.ink : .quiet)
                 Spacer(minLength: 0)
                 if count > 0 { Text("\(count)").font(Typeface.sans.font(13)).foregroundStyle(Color.quiet) }
             }

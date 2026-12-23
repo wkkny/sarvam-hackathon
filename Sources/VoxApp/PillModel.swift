@@ -42,8 +42,8 @@ enum PillState {
     case hidden
     case listening(isReady: Bool)
     case live(String)
-    case result(String, Duration?)
-    case answer(String)
+    case result(HistoryItem.Kind, String, Duration?)
+    case answer(String, to: String)
     case choices(String, [Choice])
     case offer(String, Choice)
     case hint(String)
@@ -57,7 +57,7 @@ enum PillState {
         case .failure: .seconds(4)
         case .offer: .seconds(8)
         // Roughly reading speed, with a floor.
-        case .answer(let text): .seconds(max(6, Double(text.count) / 12))
+        case .answer(let text, _): .seconds(max(6, Double(text.count) / 12))
         }
     }
 

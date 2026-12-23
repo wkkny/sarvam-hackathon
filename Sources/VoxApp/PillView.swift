@@ -35,7 +35,7 @@ struct PillView: View {
                 .transition(.opacity.animation(.easeOut(duration: 0.12)))
             closeButton
         }
-        .padding(.leading, isTall ? 14 : 16)
+        .padding(.leading, isTall ? 12 : hasBadge ? 9 : 16)
         .padding(.trailing, 10)
         .padding(.vertical, isTall ? 12 : 0)
         .frame(minHeight: 44)
@@ -55,6 +55,13 @@ struct PillView: View {
 
     private var shape: RoundedRectangle { .init(cornerRadius: 22, style: .continuous) }
 
+    private var hasBadge: Bool {
+        switch model.state {
+        case .result, .offer, .failure: true
+        default: false
+        }
+    }
+
     private var isTall: Bool {
         switch model.state {
         case .choices, .answer: true
@@ -67,23 +74,29 @@ struct PillView: View {
         case .hidden: EmptyView()
         case .listening(let isReady): voice(isReady ? L("Listening") : "", dim: true)
         case .live(let text): voice(text, dim: false)
-        case .result(let title, let elapsed):
+        case .result(let kind, let title, let elapsed):
             HStack(spacing: 10) {
-                Image(systemName: "checkmark.circle.fill").foregroundStyle(.black, .white).font(.system(size: 17))
+                Badge(icon: kind.icon, color: kind.pillColor)
                 Text(title).font(Typeface.sans.font(15, weight: 500))
                 if let elapsed {
                     Text("\(elapsed / .seconds(1), format: .number.precision(.fractionLength(2))) s")
-                        .foregroundStyle(Color(nsColor: .init(hex: 0xA1A1A1))).monospacedDigit()
+                        .foregroundStyle(Color.pillQuiet).monospacedDigit()
                 }
             }
             .font(Typeface.sans.font(15)).lineLimit(1).fixedSize()
-        case .answer(let text):
-            Text(text).font(Typeface.sans.font(15)).lineSpacing(3)
-                .frame(width: 340, alignment: .leading).fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 4).padding(.vertical, 2)
+        case .answer(let text, let question):
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 10) {
+                    Badge(icon: HistoryItem.Kind.answer.icon, color: HistoryItem.Kind.answer.pillColor)
+                    Text(question).font(Typeface.sans.font(15, weight: 500)).lineLimit(1).truncationMode(.tail)
+                }
+                Text(text).font(Typeface.sans.font(15)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            }
+            .frame(width: 340, alignment: .leading).padding(.bottom, 2)
         case .choices(let title, let choices): list(title, choices)
         case .offer(let message, let choice):
-            HStack(spacing: 12) {
+            HStack(spacing: 10) {
+                Badge(icon: HistoryItem.Kind.web.icon, color: HistoryItem.Kind.web.pillColor)
                 Text(message).font(Typeface.sans.font(15, weight: 500)).lineLimit(1).truncationMode(.middle)
                 Button(action: choice.run) {
                     HStack(spacing: 8) {
@@ -97,8 +110,11 @@ struct PillView: View {
             .font(Typeface.sans.font(15)).fixedSize()
         case .hint(let message): Text(message).font(Typeface.sans.font(15, weight: 500)).fixedSize()
         case .failure(let message):
-            Label(message, systemImage: "exclamationmark.circle.fill")
-                .labelStyle(FailureLabel()).font(Typeface.sans.font(15, weight: 500)).fixedSize()
+            HStack(spacing: 10) {
+                Badge(icon: "exclamationmark", color: .pillError)
+                Text(message).font(Typeface.sans.font(15, weight: 500))
+            }
+            .fixedSize()
         }
     }
 
@@ -108,7 +124,7 @@ struct PillView: View {
             if !text.isEmpty {
                 // Long commands keep their newest words in view.
                 Text(text.count > 90 ? "…" + text.suffix(88).drop { $0 != " " }.dropFirst() : text).font(Typeface.sans.font(15, weight: 500))
-                    .foregroundStyle(dim ? Color(nsColor: .init(hex: 0xA1A1A1)) : .white)
+                    .foregroundStyle(dim ? Color.pillQuiet : .white)
                     .lineLimit(2)
                     .frame(maxWidth: 380, alignment: .leading)
                     .fixedSize(horizontal: text.count < 46, vertical: true)
@@ -122,16 +138,22 @@ struct PillView: View {
 
     private func list(_ title: String, _ choices: [Choice]) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(title).font(Typeface.sans.font(15, weight: 500)).padding(.leading, 8).padding(.bottom, 7)
+            HStack(spacing: 10) {
+                Badge(icon: HistoryItem.Kind.app.icon, color: HistoryItem.Kind.app.pillColor)
+                Text(title).font(Typeface.sans.font(15, weight: 500))
+            }
+            .padding(.bottom, 6)
             ForEach(Array(choices.enumerated()), id: \.element.id) { index, choice in
                 Button(action: choice.run) {
                     HStack(spacing: 10) {
                         Text("\(index + 1)").font(Typeface.sans.font(12, weight: 500))
-                            .frame(width: 20, height: 20).background(.white.opacity(0.17), in: .rect(cornerRadius: 6))
+                            .foregroundStyle(model.selection == index ? .black : .white)
+                            .frame(width: 20, height: 20)
+                            .background(model.selection == index ? HistoryItem.Kind.app.pillColor : .white.opacity(0.17), in: .rect(cornerRadius: 6))
                         if let icon = choice.icon { Image(nsImage: icon).resizable().frame(width: 20, height: 20) }
                         Text(choice.title).font(Typeface.sans.font(14, weight: 500)).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 12)
-                        if let detail = choice.detail { Text(detail).foregroundStyle(Color(nsColor: .init(hex: 0xA1A1A1))) }
+                        if let detail = choice.detail { Text(detail).foregroundStyle(Color.pillQuiet) }
                     }
                     .font(Typeface.sans.font(14)).padding(8)
                     .background(model.selection == index ? .white.opacity(0.12) : .clear, in: .rect(cornerRadius: 11))
@@ -215,8 +237,13 @@ private struct CapsuleButton: ButtonStyle {
     }
 }
 
-private struct FailureLabel: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 9) { configuration.icon.foregroundStyle(Color.caution); configuration.title }
+/// A coloured dot that shows what kind of thing happened.
+private struct Badge: View {
+    let icon: String
+    let color: Color
+
+    var body: some View {
+        Image(systemName: icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(.black)
+            .frame(width: 26, height: 26).background(color, in: .circle).accessibilityHidden(true)
     }
 }

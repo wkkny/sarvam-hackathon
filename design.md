@@ -1,6 +1,6 @@
 # Vox design
 
-How Vox looks and why. The code lives in `Sources/VoxApp/Design.swift`. Change both together.
+How Vox looks and why. Type, layout and controls live in `Sources/VoxApp/Design.swift`, the pill's colours in `Look.swift`, and themes in `Sources/VoxCore/Theme.swift`. Change them and this file together.
 
 The principles come from [Vercel's design guide](https://vercel.com/design.md), adapted to a small Mac app. Vox does not use Vercel's name or logo.
 
@@ -8,7 +8,7 @@ The principles come from [Vercel's design guide](https://vercel.com/design.md), 
 
 1. **Say it with type first.** Size, weight and spacing show what matters. Reach for lines, fills or colour only when type is not enough.
 2. **One canvas.** No cards, panels or boxes around sections. Thin lines separate rows. Space separates sections.
-3. **Black and white.** Colour appears only for a state: set up, wrong, or about to run out. It always comes with words or an icon.
+3. **Colour has a job.** The window uses one theme with one accent. The pill has a colour for each kind of action. Colour always comes with words or an icon.
 4. **Stay still.** Nothing moves unless it explains a change. Switching pages never shifts the layout.
 5. **Be compact.** Everything useful fits in the default 860 × 600 window.
 6. **Show real things.** Real commands, results and times. No decoration, gradients, glows or slogans.
@@ -33,20 +33,45 @@ The principles come from [Vercel's design guide](https://vercel.com/design.md), 
 
 ## Colour
 
-| Name | Light | Dark | Used for |
-|---|---|---|---|
-| `canvas` | `#FFFFFF` | `#000000` | Background |
-| `ink` | `#171717` | `#EDEDED` | Main text, main buttons, switches that are on |
-| `quiet` | `#4D4D4D` | `#A1A1A1` | Supporting text and icons |
-| `faint` | `#737373` | `#8F8F8F` | Hints in empty fields, disabled buttons |
-| `hairline` | `#EAEAEA` | `#2E2E2E` | Lines between rows, button outlines |
-| `edge` | `#C9C9C9` | `#454545` | Outlines of fields and keys |
-| `wash` | `#F2F2F2` | `#1A1A1A` | Selected and hovered items, keys in the statement |
-| `good` | `#107D32` | `#62C073` | Something is set up, such as the Sarvam key |
-| `danger` | `#CB2A2F` | `#FF6166` | Errors in the window |
-| `caution` | `#FFB224` | `#FFB224` | Errors and the last seconds of recording, in the pill |
+### The window: themes
 
-Vox follows the Mac's light or dark setting. The pill is always black.
+People choose a theme in Settings: **Tokyo Night** (the default), Catppuccin, Nord, GitHub, Gruvbox or Mono. Each has a light and a dark version. **Appearance** follows the Mac, or is always light or dark.
+
+A theme changes colours only, never fonts or layout. Each one sets the same names:
+
+| Name | Tokyo Night dark | Used for |
+|---|---|---|
+| `canvas` | `#24283B` | Background |
+| `sidebar` | `#1F2335` | Behind the sidebar |
+| `ink` | `#C0CAF5` | Main text |
+| `quiet` | `#A9B1D6` | Supporting text and icons |
+| `faint` | `#8B93BA` | Hints in empty fields, disabled buttons |
+| `hairline` | `#343A55` | Lines between rows, button outlines |
+| `edge` | `#545C7E` | Outlines of fields and keys, switches that are off |
+| `wash` | `#2F354D` | Selected and hovered items, keys in the statement |
+| `accent` | `#7AA2F7` | Main buttons, switches that are on, the field in use, the current page's icon, icons in history |
+| `onAccent` | `#1F2335` | Text on `accent` |
+| `good` | `#9ECE6A` | Something is set up, such as the Sarvam key |
+| `danger` | `#F7768E` | Errors |
+
+- Start from the theme's published palette. Adjust a colour only when text would be hard to read.
+- Text needs a contrast of 4.5, and icons and filled shapes need 3. A test checks every theme.
+- Use the names, never a fixed colour, so every theme works.
+
+### The pill: colour by action
+
+The pill is black with white text in every theme. A dot shows what Vox did, so a wrong guess is easy to spot.
+
+| Colour | Hex | Action |
+|---|---|---|
+| Rose | `#FF7A9A` | Searched a site |
+| Blue | `#6EA8FF` | Opened an app |
+| Teal | `#3FC9C0` | Searched the web, or offers to |
+| Marigold | `#FFC247` | Answered |
+| Violet | `#B79BFF` | Saved for later, or remembered a word |
+| Red | `#FF6166` | Error |
+
+Planned: orange `#FF9457` for agents and green `#7FD66B` for focus. The last seconds of recording are amber, `#FFB224`.
 
 ## Layout
 
@@ -54,7 +79,8 @@ Vox follows the Mac's light or dark setting. The pill is always black.
 - **Sidebar:** 152 wide, with an icon and a name for each page. A thin line separates it from the page. ⌘1 to ⌘5 switch pages.
 - **Pages:** every page uses `PageLayout`: 24 margins, 24 between sections, content up to 760 wide, aligned left.
 - **Sections:** `PageSection` puts a Boska heading 8 above a list.
-- **Controls:** `ControlRow` puts the name on the left and its control on the same line, at the right edge. Fields fill the space between. Help text goes underneath, and so do steps, such as choosing a shortcut. If the name and control do not fit on one line, as in some languages, the control drops below the name.
+- **Controls:** `ControlRow` puts the name on the left and its control on the same line, at the right edge. Fields fill the space between. Steps, such as choosing a shortcut, go underneath. If the name and control do not fit on one line, as in some languages, the control drops below the name.
+- **Help text:** one short sentence under the name, beside the control and never under it. If it needs two, cut it.
 - **Rows:** 8 above and below, with a thin line between them. The main text is on the left; times and actions are on the right.
 - Page controls belong in the page, never in the title bar. A title bar that changes height moves everything below it.
 - Controls that appear on hover keep their space, so rows do not jump.
@@ -65,16 +91,18 @@ Vox follows the Mac's light or dark setting. The pill is always black.
 - Use them to tell things apart quickly: pages, what a command did, search, edit and remove.
 - Main actions use words: Run, Add, Save, Done.
 - An icon without a visible name needs a tooltip and an accessibility label.
-- Icons are coloured only beside text of the same colour, or in the pill's errors. No tiles behind them.
+- In the window, icons use `quiet`, or `accent` where the colour table says so. No tiles behind them.
+- In the pill, icons are black, size 12, on a 26-wide coloured dot.
+- An agent's pill will show the icon of its installed app, such as Claude or ChatGPT. Never bundle those icons. Without one, use the orange dot.
 
 ## Controls
 
 | Control | Look |
 |---|---|
-| Main button | Filled `ink`. At most one per section |
+| Main button | Filled `accent`. At most one per section |
 | Other button | `hairline` outline, `wash` on hover |
 | Quiet button | Text or icon only, for row actions |
-| Field | 36 high, `edge` outline that turns `ink` while typing |
+| Field | 36 high, `edge` outline that turns `accent` while typing |
 | Dropdown | Looks like a field and opens the normal Mac menu. For long lists, such as languages |
 | Segments | For two to four choices, such as pill position |
 | Switch | For on or off |
@@ -89,6 +117,7 @@ Buttons are 28 high, or 36 beside a field. Corners are 6, or 8 around a group.
 - One black pill that grows and shrinks to fit: listening, live words, result, answer, choices, error.
 - It sits at the bottom, top, left or right, and grows from that edge.
 - Its shape is what people recognise, so nothing else in Vox is pill-shaped, except the button inside it and switches.
+- An answer shows the question above it.
 - It has a thin outline and a soft shadow, because it floats over other apps.
 - It always has a close button. Esc also closes it, in every state.
 - An offer, such as searching the web, shows its key on the button: "Enter ↵". Enter accepts it, and any other key dismisses it.
@@ -120,4 +149,4 @@ A white waveform on a black tile, drawn by `scripts/make-icon.swift`. People can
 swift build && .build/debug/VoxApp -renderPill <folder>
 ```
 
-This draws every page and pill state with made-up data. It also prints the title bar height and column positions, which must be the same on every page. Check light, dark and empty pages. Add `-appLanguage tamil` to draw another language.
+This draws every page and pill state with made-up data. It also prints the title bar height and column positions, which must be the same on every page. It draws Home and Settings in every theme too. Check light, dark and empty pages. Add `-appLanguage tamil` to draw another language.

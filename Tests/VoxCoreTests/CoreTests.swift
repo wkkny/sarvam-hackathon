@@ -157,6 +157,30 @@ func leavesOtherCommandsAlone(command: String) {
     #expect(try !instruction(.english).contains("in the user's language"))
 }
 
+/// WCAG contrast: 4.5 for text, 3 for icons and filled shapes.
+@Test func themesAreReadable() {
+    func luminance(_ hex: Int) -> Double {
+        let parts = [16, 8, 0].map { shift -> Double in
+            let value = Double(hex >> shift & 255) / 255
+            return value <= 0.03928 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * parts[0] + 0.7152 * parts[1] + 0.0722 * parts[2]
+    }
+    func contrast(_ a: Int, _ b: Int) -> Double {
+        let (a, b) = (luminance(a), luminance(b))
+        return (max(a, b) + 0.05) / (min(a, b) + 0.05)
+    }
+    for theme in Theme.allCases {
+        for (mode, shades) in [("light", theme.light), ("dark", theme.dark)] {
+            let text = [("ink", shades.ink, shades.canvas), ("ink on wash", shades.ink, shades.wash), ("ink on sidebar", shades.ink, shades.sidebar),
+                        ("quiet", shades.quiet, shades.canvas), ("quiet on sidebar", shades.quiet, shades.sidebar), ("faint", shades.faint, shades.canvas),
+                        ("good", shades.good, shades.canvas), ("danger", shades.danger, shades.canvas), ("button", shades.onAccent, shades.accent)]
+            for (name, front, back) in text { #expect(contrast(front, back) >= 4.5, "\(theme) \(mode) \(name): \(contrast(front, back))") }
+            for back in [shades.canvas, shades.wash] { #expect(contrast(shades.accent, back) >= 3, "\(theme) \(mode) accent: \(contrast(shades.accent, back))") }
+        }
+    }
+}
+
 /// Every string in the app must be translated in every language, with the same gaps to fill in.
 @Test func interfaceIsFullyTranslated() throws {
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()

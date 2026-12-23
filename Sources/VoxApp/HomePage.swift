@@ -51,7 +51,7 @@ struct HomePage: View {
         switch model.pill.state {
         case .listening: L("Listening")
         case .live(let text): text
-        case .result(let title, _): title
+        case .result(_, let title, _): title
         default: nil
         }
     }

@@ -247,19 +247,19 @@ final class CommandController {
         case .answer(let text, _):
             timing.mark(.action)
             record(transcript, .answer, text)
-            finish(.answer(text))
+            finish(.answer(text, to: transcript))
         case .findFile: pill.show(.hint(L("Opening files is coming next")))
         case .startFocus: pill.show(.hint(L("Focus sessions are coming soon")))
         case .rememberWord(let word):
             let elapsed = timing.mark(.action)
             model.library.add(word)
             record(transcript, .word, L("Remembered %@", word.text))
-            finish(.result(L("Remembered %@", word.text), elapsed))
+            finish(.result(.word, L("Remembered %@", word.text), elapsed))
         case .saveForLater(let item):
             let elapsed = timing.mark(.action)
             model.library.saveForLater(item)
             record(transcript, .later, L("Saved for later"))
-            finish(.result(L("Saved for later"), elapsed))
+            finish(.result(.later, L("Saved for later"), elapsed))
         }
     }
 
@@ -267,7 +267,7 @@ final class CommandController {
         guard NSWorkspace.shared.open(url) else { return pill.show(.failure(L("Couldn't open the browser"))) }
         let elapsed = timing.mark(.action)
         record(transcript, kind, title)
-        finish(.result(title, elapsed))
+        finish(.result(kind, title, elapsed))
     }
 
     private func launch(_ app: InstalledApp, _ transcript: String, timed: Bool) {
@@ -277,7 +277,7 @@ final class CommandController {
             Task { @MainActor in self?.pill.show(.failure(L("Couldn't open %@", app.name))) }
         }
         record(transcript, .app, L("Opened %@", app.name), isTimed: timed)
-        finish(.result(L("Opened %@", app.name), elapsed))
+        finish(.result(.app, L("Opened %@", app.name), elapsed))
     }
 
     private func record(_ command: String, _ kind: HistoryItem.Kind, _ outcome: String, isTimed: Bool = true) {

@@ -30,7 +30,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var window: MainWindow?
 
     /// Early, so a hidden Dock icon does not flash up while Vox opens.
-    func applicationWillFinishLaunching(_ notification: Notification) { DockIcon.apply() }
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        DockIcon.apply()
+        Look.shared.applyAppearance()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG

@@ -141,6 +141,7 @@ The look, and the reasons for it, are in [design.md](design.md).
 ### 3.4 Answers
 
 - One to three sentences, in the language the user spoke, or always in the one chosen in Settings: English, Hinglish, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil or Telugu.
+- **Theme** sets the window's colours: Mono, Tokyo Night, Catppuccin, Nord, GitHub or Gruvbox, each in light and dark. **Appearance** follows the Mac, or is always light or dark. The pill is black in every theme, with a colour for each kind of action.
 - This setting changes answers only. **App language** is separate: it sets the text of the window, pill and menu, in the same 12 languages, and follows the Mac's language by default. It changes at once, without a restart.
 - Translations are in `Resources/Languages`, one file per language, with the English text as the key. Hindi and Hinglish were written by hand. The other nine came from `sarvam-105b` and `sarvam-105b-conversations`, then had errors corrected. None has been checked by a native speaker. A test fails if any language is missing a string.
 - Text appears first. Speech starts once the first sentence is complete, without waiting for the rest. Speech can be turned off.
@@ -330,6 +331,7 @@ Every command accepts `--json`. Results go to stdout, errors to stderr.
 ### Rules
 
 - `ask` never starts the microphone. It shows the question, labelled as coming from an agent, and the user holds the shortcut to reply.
+- The pill shows the icon of the agent's app, such as Claude or ChatGPT, read from the installed app. Without one, it shows an orange dot with a terminal symbol. Icons are not bundled. `--from` only sets a label: any program can claim a name, so it never grants anything.
 - While a question is open, the next recording is the reply, not a command. The overlay shows a distinct colour and "Replying to *name*".
 - The question never takes the keyboard. A Dismiss button closes it with exit code 5.
 - Starting a recording stops the question being spoken.

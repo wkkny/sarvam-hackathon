@@ -17,11 +17,18 @@ struct SettingsPage: View {
         PageLayout(title: L("Settings")) {
             if model.hasKey && !isEditing { savedKey } else { keyForm }
             ShortcutSetupView(setup: model.setup)
+            ControlRow(name: L("Theme"), detail: L("Changes this window. The pill is always black.")) {
+                Dropdown(name: L("Theme"), options: Theme.allCases.map { ($0, $0.title) }, selection: Bindable(Look.shared).theme)
+            }
+            ControlRow(name: L("Appearance")) {
+                Segments(name: L("Appearance"), options: Look.Appearance.allCases.map { ($0, $0.title) }, selection: Bindable(Look.shared).appearance)
+                    .frame(maxWidth: 320)
+            }
             ControlRow(name: L("App language")) {
                 Dropdown(name: L("App language"), options: AnswerLanguage.allCases.map { ($0, $0 == .spoken ? L("Same as this Mac") : $0.title) },
                          selection: Binding(get: { Localizer.shared.choice }, set: { Localizer.shared.choose($0) }))
             }
-            ControlRow(name: L("Answer language"), detail: L("Auto-detect uses the language you speak. You can always speak in any language.")) {
+            ControlRow(name: L("Answer language"), detail: L("Auto-detect uses the language you speak.")) {
                 Dropdown(name: L("Answer language"), options: AnswerLanguage.allCases.map { ($0, $0 == .spoken ? L("Auto-detect") : $0.title) }, selection: $language)
             }
             ControlRow(name: L("Pill position")) {
@@ -32,14 +39,14 @@ struct SettingsPage: View {
                 Toggle(L("Hide Dock icon"), isOn: $hidesDockIcon).labelsHidden().toggleStyle(VoxSwitch())
                     .onChange(of: hidesDockIcon) { DockIcon.apply() }
             }
-            ControlRow(name: L("Keep history"), detail: L("History, words and your Later list stay on this Mac. While you hold the shortcut, your voice goes to Sarvam along with your words and app names, to help it spell them.")) {
+            ControlRow(name: L("Keep history"), detail: L("Stays on this Mac.")) {
                 Toggle(L("Keep history"), isOn: Bindable(model.library).keepsHistory).labelsHidden().toggleStyle(VoxSwitch())
             }
         }
     }
 
     private var savedKey: some View {
-        ControlRow(name: L("Sarvam key")) {
+        ControlRow(name: L("Sarvam key"), detail: L("Your voice, words and app names go to Sarvam.")) {
             Icon(name: "checkmark.circle.fill").foregroundStyle(Color.good)
             Text(L("Configured")).role(.label).foregroundStyle(Color.good)
             Menu {
