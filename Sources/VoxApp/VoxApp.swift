@@ -8,16 +8,16 @@ struct VoxApp: App {
 
     var body: some Scene {
         MenuBarExtra("Vox", systemImage: "waveform") {
-            Text("Hold \(delegate.setup.shortcut.description) and speak")
+            Text(L("Hold %@ and speak", delegate.setup.shortcut.description))
             Divider()
-            Picker("Pill position", selection: $position) {
+            Picker(L("Pill position"), selection: $position) {
                 ForEach(PillPosition.allCases) { Text($0.title).tag($0) }
             }
-            Button("Open Vox") { delegate.show(.home) }
-            Button("Settings…") { delegate.show(.settings) }
+            Button(L("Open Vox")) { delegate.show(.home) }
+            Button(L("Settings…")) { delegate.show(.settings) }
                 .keyboardShortcut(",")
             Divider()
-            Button("Quit Vox") { NSApp.terminate(nil) }
+            Button(L("Quit Vox")) { NSApp.terminate(nil) }
                 .keyboardShortcut("q")
         }
     }
@@ -28,6 +28,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private(set) lazy var setup = ShortcutSetup(trigger: trigger)
     private var controller: CommandController?
     private var window: MainWindow?
+
+    /// Early, so a hidden Dock icon does not flash up while Vox opens.
+    func applicationWillFinishLaunching(_ notification: Notification) { DockIcon.apply() }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
@@ -57,7 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func show(_ page: AppModel.Page) { window?.show(page) }
 
-    /// Clicking the Dock icon opens the window.
+    /// Clicking the Dock icon, or opening Vox again, opens the window.
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         window?.show()
         return false

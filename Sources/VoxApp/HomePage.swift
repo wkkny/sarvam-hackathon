@@ -8,9 +8,9 @@ struct HomePage: View {
         PageLayout {
             statement
             if !model.hasKey || model.micStatus != .authorized { setupSteps }
-            ControlRow(name: "Type instead") {
+            ControlRow(name: L("Type instead")) {
                 VoxField(prompt: "Slack kholo", text: $typed, icon: "chevron.right").onSubmit(runTyped)
-                Button("Run", action: runTyped).buttonStyle(VoxButton(kind: .primary, height: 36))
+                Button(L("Run"), action: runTyped).buttonStyle(VoxButton(kind: .primary, height: 36))
                     .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty || !model.hasKey)
             }
             if model.library.history.isEmpty { examples } else { recent }
@@ -19,43 +19,63 @@ struct HomePage: View {
 
     /// Says how to start, then becomes the user's words while they speak.
     private var statement: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(headline).role(.statement).lineLimit(2).minimumScaleFactor(0.55)
-                .frame(maxWidth: .infinity, minHeight: 48, alignment: .bottomLeading)
-            Text(detail).font(Typeface.sans.font(14)).foregroundStyle(Color.quiet)
+        VStack(alignment: .leading, spacing: Localizer.shared.usesLatinScript ? 4 : 10) {
+            Group {
+                if let spoken { Text(spoken).role(.statement).lineLimit(2).minimumScaleFactor(0.55) } else { instruction }
+            }
+            .frame(maxWidth: .infinity, minHeight: 48, alignment: .bottomLeading)
+            Text(detail).font(Typeface.text.font(14)).foregroundStyle(Color.quiet)
         }
         .accessibilityElement(children: .combine)
     }
 
-    private var headline: String {
+    /// "Hold fn and speak", with the shortcut drawn as keys. Uses the largest size that fits on one line.
+    private var instruction: some View {
+        // Each language puts the keys in its own place, so split its sentence around them.
+        let parts = L("Hold %@ and speak").components(separatedBy: "%@").map { $0.trimmingCharacters(in: .whitespaces) }
+        return ViewThatFits(in: .horizontal) {
+            ForEach([40, 34, 28, 22] as [CGFloat], id: \.self) { size in
+                HStack(spacing: size * 0.25) {
+                    if let before = parts.first, !before.isEmpty { Text(before) }
+                    Keycaps(labels: model.setup.shortcut.keycaps, isActive: false, size: .headline(size))
+                    if parts.count > 1, !parts[1].isEmpty { Text(parts[1]) }
+                }
+                .font(Typeface.serif.font(size, weight: 500)).tracking(TextRole.statement.tracking)
+                .lineLimit(1).fixedSize()
+            }
+        }
+    }
+
+    /// What Vox is hearing or has just done, or nil when it is waiting.
+    private var spoken: String? {
         switch model.pill.state {
-        case .listening: "Listening"
+        case .listening: L("Listening")
         case .live(let text): text
         case .result(let title, _): title
-        default: "Hold \(model.setup.shortcut.description) and speak"
+        default: nil
         }
     }
 
     private var detail: String {
-        if model.isRecording { return "Let go when you're done." }
+        if model.isRecording { return L("Let go when you're done.") }
         if let wait = model.library.usualWait {
-            return "Works in any app. Usually done \(wait.formatted(.number.precision(.fractionLength(2)))) seconds after you let go."
+            return L("Works in any app. Usually done %@ seconds after you let go.", wait.formatted(.number.precision(.fractionLength(2))))
         }
-        return "Works in any app, in Hindi, English and other Indian languages."
+        return L("Works in any app, in Hindi, English and other Indian languages.")
     }
 
     private var setupSteps: some View {
-        PageSection(name: "Finish setup") {
+        PageSection(name: L("Finish setup")) {
             if !model.hasKey {
-                step("Add your Sarvam API key", "Vox uses it to understand you.", button: "Add key") { model.page = .settings }
+                step(L("Add your Sarvam API key"), L("Vox uses it to understand you."), button: L("Add key")) { model.page = .settings }
                 if model.micStatus != .authorized { Hairline() }
             }
             switch model.micStatus {
             case .authorized: EmptyView()
             case .notDetermined:
-                step("Allow the microphone", "It's on only while you hold the shortcut.", button: "Allow") { model.askForMicrophone() }
+                step(L("Allow the microphone"), L("It's on only while you hold the shortcut."), button: L("Allow")) { model.askForMicrophone() }
             default:
-                step("The microphone is blocked", "Turn on Vox in System Settings.", button: "Open settings") { model.askForMicrophone() }
+                step(L("The microphone is blocked"), L("Turn on Vox in System Settings."), button: L("Open settings")) { model.askForMicrophone() }
             }
         }
     }
@@ -85,13 +105,13 @@ struct HomePage: View {
     }
 
     private var examples: some View {
-        PageSection(name: "Try saying") {
+        PageSection(name: L("Try saying")) {
             Rows(items: [
-                Example(phrase: "YouTube pe Arijit ke gaane laga do", result: "Opens the YouTube results"),
-                Example(phrase: "Slack kholo", result: "Opens the app"),
-                Example(phrase: "Aaj ka cricket score", result: "Searches the web"),
-                Example(phrase: "Recursion kya hota hai?", result: "Answers right away"),
-                Example(phrase: "Baad mein yaad dilana, book tickets", result: "Saves it to Later"),
+                Example(phrase: "YouTube pe Arijit ke gaane laga do", result: L("Opens the YouTube results")),
+                Example(phrase: "Slack kholo", result: L("Opens the app")),
+                Example(phrase: "Aaj ka cricket score", result: L("Searches the web")),
+                Example(phrase: "Recursion kya hota hai?", result: L("Answers right away")),
+                Example(phrase: "Baad mein yaad dilana, book tickets", result: L("Saves it to Later")),
             ]) { example in
                 HStack(alignment: .firstTextBaseline) {
                     Text(example.phrase).role(.label)
@@ -104,12 +124,12 @@ struct HomePage: View {
     }
 
     private var recent: some View {
-        PageSection(name: "Recent") {
+        PageSection(name: L("Recent")) {
             Rows(items: Array(model.library.history.prefix(5))) { item in
                 HistoryRow(item: item) { model.run(item.command) }
             }
             Hairline()
-            Button("Show all history") { model.page = .history }.buttonStyle(.quiet).padding(.top, 8)
+            Button(L("Show all history")) { model.page = .history }.buttonStyle(.quiet).padding(.top, 8)
         }
     }
 }

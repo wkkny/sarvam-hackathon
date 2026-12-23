@@ -1,4 +1,4 @@
-/// The language Vox writes answers in.
+/// A language Vox can answer in and show its interface in.
 public enum AnswerLanguage: String, CaseIterable, Identifiable, Sendable {
     case spoken, english, hinglish, hindi, bengali, gujarati, kannada, malayalam, marathi, odia, punjabi, tamil, telugu
 
@@ -38,6 +38,15 @@ public enum AnswerLanguage: String, CaseIterable, Identifiable, Sendable {
         case .punjabi: "pa-IN"
         case .tamil: "ta-IN"
         case .telugu: "te-IN"
+        }
+    }
+
+    /// The language's code for macOS, such as `hi`. It writes Odia as `or`, where Sarvam's REST API uses `od`.
+    public var localeCode: String {
+        switch self {
+        case .odia: "or"
+        case .hinglish: "en"
+        default: tag.map { String($0.prefix(2)) } ?? "en"
         }
     }
 

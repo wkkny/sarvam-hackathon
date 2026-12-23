@@ -124,13 +124,14 @@ final class ShortcutSetup {
         case .modifiers(let keys):
             if ModifierKey.canHold(keys) { return nil }
             let isShift = !keys.isDisjoint(with: [.shift, .rightShift])
-            return "\(name) alone is used for typing. Add another key" + (isShift ? "." : ", or hold the \(name) on the right.")
+            return isShift ? L("%@ alone is used for typing. Add another key.", name)
+                : L("%@ alone is used for typing. Add another key, or hold the %@ on the right.", name, name)
         case .combination(let combination):
             let isFunctionKey = (combination.key.map { [.f1, .f2, .f3, .f4, .f5, .f6, .f7, .f8, .f9, .f10, .f11, .f12, .f13, .f14, .f15, .f16, .f17, .f18, .f19, .f20].contains($0) }) ?? false
             if combination.modifiers.isDisjoint(with: [.control, .option, .command]), !isFunctionKey {
-                return "\(name) is used for typing. Add ⌃, ⌥ or ⌘."
+                return L("%@ is used for typing. Add ⌃, ⌥ or ⌘.", name)
             }
-            return isUsedByMacOS(combination) ? "macOS already uses \(name). Try another." : nil
+            return isUsedByMacOS(combination) ? L("macOS already uses %@. Try another.", name) : nil
         }
     }
 
@@ -149,12 +150,12 @@ struct ShortcutSetupView: View {
     let setup: ShortcutSetup
 
     var body: some View {
-        ControlRow(name: "Shortcut") {
+        ControlRow(name: L("Shortcut")) {
             if setup.step == .idle { Keycaps(labels: setup.shortcut.keycaps, isActive: false).padding(.trailing, 4) }
             switch setup.step {
-            case .idle, .trying: Button("Change") { setup.record() }.buttonStyle(.secondary)
-            case .recording: Button("Cancel") { setup.cancel() }.buttonStyle(.secondary)
-            case .worked: Button("Done") { setup.cancel() }.buttonStyle(.primary).keyboardShortcut(.defaultAction)
+            case .idle, .trying: Button(L("Change")) { setup.record() }.buttonStyle(.secondary)
+            case .recording: Button(L("Cancel")) { setup.cancel() }.buttonStyle(.secondary)
+            case .worked: Button(L("Done")) { setup.cancel() }.buttonStyle(.primary).keyboardShortcut(.defaultAction)
             }
         } below: {
             if setup.step != .idle {
@@ -164,11 +165,11 @@ struct ShortcutSetupView: View {
                         Text(detail).role(.small).foregroundStyle(setup.problem == nil ? Color.quiet : .danger).lineSpacing(3)
                             .fixedSize(horizontal: false, vertical: true)
                         if setup.step == .recording, setup.shortcut != .standard {
-                            Button("Use \(TalkShortcut.standard.description) instead") { setup.restoreDefault() }.buttonStyle(.quiet)
+                            Button(L("Use %@ instead", TalkShortcut.standard.description)) { setup.restoreDefault() }.buttonStyle(.quiet)
                         }
                     }
                     Spacer(minLength: 0)
-                    Keycaps(labels: setup.step == .recording ? setup.held : setup.shortcut.keycaps, isActive: setup.step != .trying, isLarge: true)
+                    Keycaps(labels: setup.step == .recording ? setup.held : setup.shortcut.keycaps, isActive: setup.step != .trying, size: .large)
                         .frame(minHeight: 40).fixedSize()
                 }
             }
@@ -177,10 +178,10 @@ struct ShortcutSetupView: View {
 
     private var title: String {
         switch setup.step {
-        case .idle: "Hold to talk"
-        case .recording: "Hold the keys you want, then let go"
-        case .trying: "Now hold it to try it"
-        case .worked: "It works"
+        case .idle: L("Hold to talk")
+        case .recording: L("Hold the keys you want, then let go")
+        case .trying: L("Now hold it to try it")
+        case .worked: L("It works")
         }
     }
 
@@ -188,9 +189,9 @@ struct ShortcutSetupView: View {
         if let problem = setup.problem { return problem }
         return switch setup.step {
         case .idle: ""
-        case .recording: "One key, such as right ⌥ or fn, or a combination, such as ⌃ ⌥ Space."
-        case .trying: "If nothing happens, another app is using it. Choose a different one."
-        case .worked: "Hold \(setup.shortcut.description) in any app, speak, then let go."
+        case .recording: L("One key, such as right ⌥ or fn, or a combination, such as ⌃ ⌥ Space.")
+        case .trying: L("If nothing happens, another app is using it. Choose a different one.")
+        case .worked: L("Hold %@ in any app, speak, then let go.", setup.shortcut.description)
         }
     }
 }

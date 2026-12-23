@@ -156,3 +156,23 @@ func leavesOtherCommandsAlone(command: String) {
     #expect(try Router.parse(reply("answer_in_tamil", #"{"text":"வணக்கம்"}"#)) == .answer(text: "வணக்கம்", language: "ta-IN"))
     #expect(try !instruction(.english).contains("in the user's language"))
 }
+
+/// Every string in the app must be translated in every language, with the same gaps to fill in.
+@Test func interfaceIsFullyTranslated() throws {
+    let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+    var keys = Set([VoxError.badKey, .noCredits, .rateLimited, .offline, .noSpeech, .invalidReply, .server(0)].map(\.message))
+    keys.insert("Something went wrong")
+    let call = /\bL\("([^"]+)"/
+    for file in try FileManager.default.contentsOfDirectory(at: root.appending(path: "Sources/VoxApp"), includingPropertiesForKeys: nil) {
+        keys.formUnion(try String(contentsOf: file, encoding: .utf8).matches(of: call).map { String($0.1) })
+    }
+    #expect(keys.count > 100)
+    for language in AnswerLanguage.allCases where ![.spoken, .english].contains(language) {
+        let file = root.appending(path: "Resources/Languages/\(language.rawValue).json")
+        let table = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: file))
+        #expect(Set(table.keys) == keys, "\(language) is out of date")
+        for (english, text) in table {
+            #expect(text.components(separatedBy: "%@").count == english.components(separatedBy: "%@").count, "\(language): \(english)")
+        }
+    }
+}

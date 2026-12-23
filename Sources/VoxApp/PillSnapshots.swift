@@ -74,6 +74,7 @@ enum PillSnapshots {
     }
 
     /// Draws every page with made-up data. Never reads the user's own library or key.
+    /// Add `-appLanguage tamil` to draw them in another language.
     static func writePages(to folder: URL) {
         let samples: [(String, HistoryItem.Kind, String, Int?, Double)] = [
             ("YouTube pe Arijit ke gaane laga do", .site, "Searched YouTube", 162, 4), ("Slack kholo", .app, "Opened Slack", 148, 11),

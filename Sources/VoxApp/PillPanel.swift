@@ -11,6 +11,9 @@ final class PillPanel: NSPanel {
     private static let area = CGSize(width: 520, height: 380)
 
     let model = PillModel()
+    /// Called when the pill appears and when it goes away.
+    var onShown: (Bool) -> Void = { _ in }
+    private var isShown = false { didSet { if isShown != oldValue { onShown(isShown) } } }
     private var expiry: Task<Void, Never>?
     private var grab: CGSize?
     private var takesKeyboard = false
@@ -49,7 +52,8 @@ final class PillPanel: NSPanel {
         }
         model.selection = 0
         model.state = state
-        if case .choices = state { takesKeyboard = true } else { takesKeyboard = false }
+        isShown = true
+        takesKeyboard = state.takesKeyboard
         if takesKeyboard { makeKeyAndOrderFront(nil) } else {
             if isKeyWindow { orderOut(nil) }
             orderFrontRegardless()
@@ -61,6 +65,7 @@ final class PillPanel: NSPanel {
         guard isVisible else { return }
         expiry?.cancel()
         model.state = .hidden
+        isShown = false
         takesKeyboard = false
         // Hand the keyboard back at once, and let the pill finish shrinking otherwise.
         if isKeyWindow { return orderOut(nil) }
@@ -83,6 +88,12 @@ final class PillPanel: NSPanel {
     // MARK: Choosing with the keyboard
 
     override func keyDown(with event: NSEvent) {
+        // A Return still held from typing a command must not answer the question it led to.
+        if event.isARepeat, [36, 76].contains(event.keyCode) { return }
+        if case .offer(_, let choice) = model.state {
+            // Any other key means the user has moved on, so give the keyboard back.
+            return [36, 76].contains(event.keyCode) ? choice.run() : model.onDismiss()
+        }
         guard case .choices(_, let choices) = model.state else { return super.keyDown(with: event) }
         switch event.keyCode {
         case 53: model.onDismiss()
@@ -94,6 +105,12 @@ final class PillPanel: NSPanel {
                 choices[number - 1].run()
             }
         }
+    }
+
+    /// Clicking elsewhere turns down an offer, because Return would no longer answer it.
+    override func resignKey() {
+        super.resignKey()
+        if case .offer = model.state { model.onDismiss() }
     }
 
     // MARK: Position

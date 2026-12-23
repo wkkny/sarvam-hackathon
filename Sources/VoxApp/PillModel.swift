@@ -8,10 +8,19 @@ enum PillPosition: String, CaseIterable, Identifiable {
     var id: Self { self }
     var title: String {
         switch self {
-        case .bottom: "Bottom center"
-        case .top: "Top center"
-        case .left: "Left"
-        case .right: "Right"
+        case .bottom: L("Bottom center")
+        case .top: L("Top center")
+        case .left: L("Left")
+        case .right: L("Right")
+        }
+    }
+
+    var shortTitle: String {
+        switch self {
+        case .bottom: L("Bottom")
+        case .top: L("Top")
+        case .left: L("Left")
+        case .right: L("Right")
         }
     }
 
@@ -49,6 +58,14 @@ enum PillState {
         case .offer: .seconds(8)
         // Roughly reading speed, with a floor.
         case .answer(let text): .seconds(max(6, Double(text.count) / 12))
+        }
+    }
+
+    /// Whether Return answers it, so the pill needs the keyboard.
+    var takesKeyboard: Bool {
+        switch self {
+        case .choices, .offer: true
+        default: false
         }
     }
 

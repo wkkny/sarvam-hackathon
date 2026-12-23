@@ -17,7 +17,7 @@ struct HistoryRow: View {
             .textSelection(.enabled)
             Spacer(minLength: 0)
             // Always in the layout, so rows do not shift on hover.
-            Button("Run again", action: runAgain).buttonStyle(.quiet).opacity(isHovered ? 1 : 0)
+            Button(L("Run again"), action: runAgain).buttonStyle(.quiet).opacity(isHovered ? 1 : 0)
             HStack(spacing: 0) {
                 Text(item.wait.map { "\((Double($0) / 1000).formatted(.number.precision(.fractionLength(2)))) s" } ?? "").frame(width: 52, alignment: .trailing)
                 Text(item.date, format: .dateTime.hour().minute()).frame(width: 76, alignment: .trailing)
@@ -28,14 +28,14 @@ struct HistoryRow: View {
         .contentShape(.rect)
         .onHover { isHovered = $0 }
         .contextMenu {
-            Button("Run Again", action: runAgain)
-            Button("Copy") {
+            Button(L("Run again"), action: runAgain)
+            Button(L("Copy")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(item.kind == .answer ? item.outcome : item.command, forType: .string)
             }
-            if let delete { Button("Delete", role: .destructive, action: delete) }
+            if let delete { Button(L("Delete"), role: .destructive, action: delete) }
         }
-        .accessibilityAction(named: "Run Again", runAgain)
+        .accessibilityAction(named: L("Run again"), runAgain)
     }
 
     private var icon: String {
@@ -58,16 +58,16 @@ struct HistoryPage: View {
 
     var body: some View {
         let days = days
-        PageLayout(title: "History") {
+        PageLayout(title: L("History")) {
             if model.library.history.isEmpty {
-                EmptyNote(title: "No commands yet", detail: model.library.keepsHistory
-                    ? "Hold \(model.setup.shortcut.description) and say something." : "History is turned off in Settings.")
+                EmptyNote(title: L("No commands yet"), detail: model.library.keepsHistory
+                    ? L("Hold %@ and say something.", model.setup.shortcut.description) : L("History is turned off in Settings."))
             } else {
                 HStack(spacing: 8) {
-                    VoxField(prompt: "Search commands and results", text: $search, icon: "magnifyingglass")
-                    Button("Clear history") { confirmsClear = true }.buttonStyle(VoxButton(height: 36))
+                    VoxField(prompt: L("Search commands and results"), text: $search, icon: "magnifyingglass")
+                    Button(L("Clear history")) { confirmsClear = true }.buttonStyle(VoxButton(height: 36))
                 }
-                if days.isEmpty { EmptyNote(title: "No matches", detail: "Nothing in your history contains “\(search)”.") }
+                if days.isEmpty { EmptyNote(title: L("No matches"), detail: L("Nothing in your history contains “%@”.", search)) }
                 ForEach(days, id: \.day) { day in
                     PageSection(name: title(day.day)) {
                         Rows(items: day.items) { item in
@@ -77,10 +77,10 @@ struct HistoryPage: View {
                 }
             }
         }
-        .confirmationDialog("Clear all history?", isPresented: $confirmsClear) {
-            Button("Clear History", role: .destructive) { model.library.clearHistory() }
+        .confirmationDialog(L("Clear all history?"), isPresented: $confirmsClear) {
+            Button(L("Clear history"), role: .destructive) { model.library.clearHistory() }
         } message: {
-            Text("Your words and Later list stay.")
+            Text(L("Your words and Later list stay."))
         }
     }
 
@@ -93,9 +93,9 @@ struct HistoryPage: View {
     }
 
     private func title(_ day: Date) -> String {
-        if Calendar.current.isDateInToday(day) { return "Today" }
-        if Calendar.current.isDateInYesterday(day) { return "Yesterday" }
-        return day.formatted(date: .abbreviated, time: .omitted)
+        if Calendar.current.isDateInToday(day) { return L("Today") }
+        if Calendar.current.isDateInYesterday(day) { return L("Yesterday") }
+        return day.formatted(Date.FormatStyle(date: .abbreviated, time: .omitted).locale(Localizer.shared.locale))
     }
 }
 
@@ -103,9 +103,9 @@ struct LaterPage: View {
     let model: AppModel
 
     var body: some View {
-        PageLayout(title: "Later") {
+        PageLayout(title: L("Later")) {
             if model.library.later.isEmpty {
-                EmptyNote(title: "Nothing saved", detail: "Say “Baad mein yaad dilana, book tickets” to save something without losing your place.")
+                EmptyNote(title: L("Nothing saved"), detail: L("Say “Baad mein yaad dilana, book tickets” to save something without losing your place."))
             } else {
                 Rows(items: model.library.later) { row($0) }
             }
@@ -119,8 +119,8 @@ struct LaterPage: View {
                 Text(item.date, format: .relative(presentation: .named)).role(.small).foregroundStyle(Color.quiet)
             }
             Spacer(minLength: 0)
-            Button("Search the web") { NSWorkspace.shared.open(SearchURL.web(item.text)) }.buttonStyle(.quiet)
-            Button("Done") { model.library.finish(item) }.buttonStyle(.secondary).accessibilityLabel("Mark \(item.text) as done")
+            Button(L("Search the web")) { NSWorkspace.shared.open(SearchURL.web(item.text)) }.buttonStyle(.quiet)
+            Button(L("Done")) { model.library.finish(item) }.buttonStyle(.secondary).accessibilityLabel(L("Mark %@ as done", item.text))
         }
         .padding(.vertical, 8)
     }
@@ -134,49 +134,49 @@ struct WordsPage: View {
     private struct Suggestion: Identifiable { let id: String }
 
     var body: some View {
-        PageLayout(title: "Words") {
-            ControlRow(name: "Add a word") {
-                VoxField(prompt: "Word or name", text: $text).onSubmit(add)
-                VoxField(prompt: "Short for (optional)", text: $shortFor).onSubmit(add)
-                Button("Add", action: add).buttonStyle(VoxButton(kind: .primary, height: 36)).disabled(Word(text) == nil)
+        PageLayout(title: L("Words")) {
+            ControlRow(name: L("Add a word")) {
+                VoxField(prompt: L("Word or name"), text: $text).onSubmit(add)
+                VoxField(prompt: L("Short for (optional)"), text: $shortFor).onSubmit(add)
+                Button(L("Add"), action: add).buttonStyle(VoxButton(kind: .primary, height: 36)).disabled(Word(text) == nil)
             } below: {
-                Text("Add names Vox gets wrong, or say “Remember the word Kubernetes”. If “standup” is short for “Slack”, then “standup kholo” opens Slack.")
+                Text(L("Add names Vox gets wrong, or say “Remember the word Kubernetes”. If “standup” is short for “Slack”, then “standup kholo” opens Slack."))
                     .role(.small).foregroundStyle(Color.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 560, alignment: .leading)
             }
             if !library.suggestions.isEmpty {
-                PageSection(name: "You say often") {
+                PageSection(name: L("You say often")) {
                     Rows(items: library.suggestions.map(Suggestion.init)) { suggestion in
                         HStack(spacing: 16) {
                             Text(suggestion.id).role(.label)
                             Spacer(minLength: 0)
-                            Button("Ignore") { library.ignoreSuggestion(suggestion.id) }.buttonStyle(.quiet)
-                            Button("Add") { if let word = Word(suggestion.id) { library.add(word) } }.buttonStyle(.secondary)
+                            Button(L("Ignore")) { library.ignoreSuggestion(suggestion.id) }.buttonStyle(.quiet)
+                            Button(L("Add")) { if let word = Word(suggestion.id) { library.add(word) } }.buttonStyle(.secondary)
                         }
                         .padding(.vertical, 6)
                     }
-                    Text("Add the ones that are spelled right.").role(.small).foregroundStyle(Color.quiet).padding(.top, 8)
+                    Text(L("Add the ones that are spelled right.")).role(.small).foregroundStyle(Color.quiet).padding(.top, 8)
                 }
             }
             if !library.words.isEmpty {
-                PageSection(name: "Your words") {
+                PageSection(name: L("Your words")) {
                     Rows(items: library.words) { word in
                         HStack(alignment: .firstTextBaseline, spacing: 16) {
                             Text(word.text).role(.label)
-                            if let shortFor = word.shortFor { Text("short for \(shortFor)").role(.small).foregroundStyle(Color.quiet) }
+                            if let shortFor = word.shortFor { Text(L("short for %@", shortFor)).role(.small).foregroundStyle(Color.quiet) }
                             Spacer(minLength: 0)
-                            Button("Edit", systemImage: "square.and.pencil") {
+                            Button(L("Edit"), systemImage: "square.and.pencil") {
                                 text = word.text
                                 shortFor = word.shortFor ?? ""
                             }
-                            .labelStyle(.iconOnly).buttonStyle(.quiet).help("Edit")
-                            Button("Remove \(word.text)", systemImage: "trash") { library.remove(word) }
-                                .labelStyle(.iconOnly).buttonStyle(.quiet).help("Remove")
+                            .labelStyle(.iconOnly).buttonStyle(.quiet).help(L("Edit"))
+                            Button(L("Remove %@", word.text), systemImage: "trash") { library.remove(word) }
+                                .labelStyle(.iconOnly).buttonStyle(.quiet).help(L("Remove"))
                         }
                         .padding(.vertical, 8)
                     }
                     if library.words.count > Keyterms.maximumOwnWords {
-                        Text("Vox listens hardest for the newest \(Keyterms.maximumOwnWords). It still corrects the rest.")
+                        Text(L("Vox listens hardest for the newest %@. It still corrects the rest.", "\(Keyterms.maximumOwnWords)"))
                             .role(.small).foregroundStyle(Color.quiet).padding(.top, 8)
                     }
                 }

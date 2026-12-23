@@ -29,7 +29,7 @@ extension NSColor {
 
 /// Loads a bundled font at any weight. macOS fills in scripts it lacks, such as Devanagari.
 enum Typeface: String {
-    case sans = "Geist-Variable", mono = "GeistMono-Variable", serif = "Boska-Variable"
+    case sans = "Geist-Variable", mono = "GeistMono-Variable", serif = "Boska-Variable", text = "Switzer-Variable"
 
     private static var descriptors: [Typeface: CTFontDescriptor?] = [:]
     private static var made: [String: Font] = [:]
@@ -38,8 +38,8 @@ enum Typeface: String {
         let key = "\(rawValue) \(size) \(weight)"
         if let font = Self.made[key] { return font }
         guard let descriptor else {
-            // Boska is downloaded at build time, so it can be missing.
-            return self == .serif ? Typeface.sans.font(size, weight: weight)
+            // Boska and Switzer are downloaded at build time, so they can be missing.
+            return self == .serif || self == .text ? Typeface.sans.font(size, weight: weight)
                 : .system(size: size, weight: weight >= 500 ? .medium : .regular, design: self == .mono ? .monospaced : .default)
         }
         let weightAxis = 0x7767_6874 // "wght"
@@ -70,12 +70,13 @@ enum TextRole {
         case .heading: Typeface.serif.font(18, weight: 600)
         case .body: Typeface.sans.font(14)
         case .label: Typeface.sans.font(14, weight: 500)
-        case .small: Typeface.sans.font(13)
+        case .small: Typeface.text.font(13)
         case .data: Typeface.mono.font(12)
         }
     }
     var tracking: CGFloat {
-        switch self {
+        guard Localizer.shared.usesLatinScript else { return 0 }
+        return switch self {
         case .statement: -0.6
         case .title: -0.3
         default: 0
@@ -147,11 +148,18 @@ struct ControlRow<Control: View, Below: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 16) {
-                Text(name).role(.heading).fixedSize().accessibilityAddTraits(.isHeader)
-                HStack(spacing: 8) { control }.frame(maxWidth: .infinity, alignment: .trailing)
+            // Some languages need more room, so the control moves below the name when both do not fit.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 16) {
+                    title
+                    HStack(spacing: 8) { control }.frame(maxWidth: .infinity, alignment: .trailing)
+                }
+                .frame(minHeight: 36)
+                VStack(alignment: .leading, spacing: 8) {
+                    title
+                    HStack(spacing: 8) { control }
+                }
             }
-            .frame(minHeight: 36)
             if let detail {
                 Text(detail).role(.small).foregroundStyle(Color.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 560, alignment: .leading).padding(.top, -6)
@@ -159,6 +167,8 @@ struct ControlRow<Control: View, Below: View>: View {
             below
         }
     }
+
+    private var title: some View { Text(name).role(.heading).fixedSize().accessibilityAddTraits(.isHeader) }
 }
 
 extension ControlRow where Below == EmptyView {
@@ -340,21 +350,42 @@ struct Dropdown<Value: Hashable>: View {
 }
 
 struct Keycaps: View {
+    enum Size {
+        case small, large
+        /// Sits in a line of text of this size.
+        case headline(CGFloat)
+    }
+
     let labels: [String]
     let isActive: Bool
-    var isLarge = false
+    var size = Size.small
+
+    private var metrics: (text: CGFloat, height: CGFloat, padding: CGFloat, gap: CGFloat, radius: CGFloat) {
+        switch size {
+        case .small: (13, 24, 7, 4, 6)
+        case .large: (16, 40, 12, 8, 6)
+        case .headline(let text): (text * 0.6, text * 1.1, text * 0.3, text * 0.15, text * 0.2)
+        }
+    }
+
+    private var fill: Color {
+        if isActive { return .ink }
+        if case .headline = size { return .wash }
+        return .canvas
+    }
 
     var body: some View {
-        HStack(spacing: isLarge ? 8 : 4) {
-            if labels.isEmpty { Text("Waiting for keys").foregroundStyle(Color.quiet) }
+        let metrics = metrics
+        HStack(spacing: metrics.gap) {
+            if labels.isEmpty { Text(L("Waiting for keys")).foregroundStyle(Color.quiet) }
             ForEach(labels, id: \.self) { label in
                 Text(label)
-                    .font(Typeface.sans.font(isLarge ? 16 : 13, weight: 500))
-                    .padding(.horizontal, isLarge ? 12 : 7)
-                    .frame(minWidth: isLarge ? 40 : 24, minHeight: isLarge ? 40 : 24)
+                    .font(Typeface.sans.font(metrics.text, weight: 500)).tracking(0)
+                    .padding(.horizontal, metrics.padding)
+                    .frame(minWidth: metrics.height, minHeight: metrics.height)
                     .foregroundStyle(isActive ? Color.canvas : .ink)
-                    .background(isActive ? Color.ink : .canvas, in: .rect(cornerRadius: 6))
-                    .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(isActive ? Color.ink : .edge))
+                    .background(fill, in: .rect(cornerRadius: metrics.radius))
+                    .overlay(RoundedRectangle(cornerRadius: metrics.radius).strokeBorder(isActive ? Color.ink : .edge))
             }
         }
         .accessibilityElement(children: .combine)

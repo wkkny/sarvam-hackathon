@@ -71,7 +71,7 @@ Rules:
 - **Changing it:** the user holds the keys they want and lets go. Vox shows the keys live, refuses ones used for typing or by macOS, then asks the user to hold them once to prove they work.
 - **Modifier-only shortcuts** such as right Option or fn are allowed. Vox reads key state 40 times a second, only when such a shortcut is set, because macOS cannot register modifiers alone and event monitors need the Accessibility permission. The hold must last 120 ms, and pressing any other key cancels it.
 - Releasing any key in the shortcut ends the recording. While recording, also poll `NSEvent.modifierFlags`, in case the key-up event is missed when a modifier is released first. The overlay has a Stop button as a backup.
-- `Esc` cancels at any point before the action runs. Register it as a temporary hotkey only while a command is being recorded or processed.
+- `Esc` cancels at any point before the action runs. Register it as a temporary hotkey only while the pill is showing.
 - A hold under 250 ms is ignored, with the hint "Hold to talk".
 - Recording stops automatically at 30 seconds, with a countdown from 25. This is our limit, chosen so the fallback endpoint always works.
 - A new key press cancels any answer being spoken.
@@ -88,7 +88,7 @@ Rules:
 | Mode | Used for | Keyboard |
 |---|---|---|
 | Passive | Listening, results, answers, agent questions | Stays with the user's current app |
-| Choosing | File list, distraction check | Overlay takes it until the user chooses or cancels |
+| Choosing | File list, app list, "Search the web" offer, distraction check | Overlay takes it until the user chooses or cancels |
 
 Both use a non-activating panel, so the current app stays in front. Passive prompts have clickable buttons.
 
@@ -96,12 +96,13 @@ Both use a non-activating panel, so the current app stays in front. Passive prom
 
 - **Position:** bottom center (default), top center, left or right. Set it in the menu or by dragging the pill, which settles in the nearest position. It grows from the edge it sits on.
 - **When unused:** hidden. The Dock and menu bar icons show that Vox is running.
-- **Dock:** clicking the icon opens the Vox window. Closing the window leaves the shortcut working.
+- **Dock:** clicking the icon opens the Vox window. Closing the window leaves the shortcut working. The Dock icon can be hidden in Settings; Vox then runs from the menu bar only.
 
 **Dismissing it:**
 
 - The pill always has a close button (×). While recording or working it cancels the command. On an agent question it counts as Dismiss.
-- `Esc` does the same while recording, working or choosing. It is left alone while a result, answer or agent question is showing, because the user may be typing in another app.
+- `Esc` does the same whenever the pill is showing, from any app. It is registered only while the pill is up, so it works as usual the rest of the time.
+- **Offers**, such as "Search the web": `Enter` accepts. Any other key, or clicking elsewhere, turns it down and gives the keyboard back. It also goes away after 8 seconds.
 - Results hide by themselves after about 2 seconds. Answers stay long enough to read, and longer while the pointer is over them.
 - Pressing the shortcut replaces a result or answer.
 
@@ -113,7 +114,7 @@ Both use a non-activating panel, so the current app stays in front. Passive prom
 | History | Past commands with result and time, search, run again, clear |
 | Later | Items saved with "Baad mein yaad dilana" |
 | Words | The user's words, short forms and suggestions |
-| Settings | API key, shortcut, answer language, pill position, history on or off |
+| Settings | API key, shortcut, app language, answer language, pill position, Dock icon, history on or off |
 
 The look, and the reasons for it, are in [design.md](design.md).
 
@@ -140,7 +141,8 @@ The look, and the reasons for it, are in [design.md](design.md).
 ### 3.4 Answers
 
 - One to three sentences, in the language the user spoke, or always in the one chosen in Settings: English, Hinglish, Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil or Telugu.
-- This setting changes answers only. Buttons and short messages stay in English for now.
+- This setting changes answers only. **App language** is separate: it sets the text of the window, pill and menu, in the same 12 languages, and follows the Mac's language by default. It changes at once, without a restart.
+- Translations are in `Resources/Languages`, one file per language, with the English text as the key. Hindi and Hinglish were written by hand. The other nine came from `sarvam-105b` and `sarvam-105b-conversations`, then had errors corrected. None has been checked by a native speaker. A test fails if any language is missing a string.
 - Text appears first. Speech starts once the first sentence is complete, without waiting for the rest. Speech can be turned off.
 - Write Indian-language words in their native script, which Bulbul pronounces best.
 - Anything that depends on current information (scores, prices, news, weather) becomes a web search. The model has no built-in web access. The routing prompt says so explicitly, and the test phrases check it.

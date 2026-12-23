@@ -65,7 +65,7 @@ struct PillView: View {
     @ViewBuilder private var content: some View {
         switch model.state {
         case .hidden: EmptyView()
-        case .listening(let isReady): voice(isReady ? "Listening" : "", dim: true)
+        case .listening(let isReady): voice(isReady ? L("Listening") : "", dim: true)
         case .live(let text): voice(text, dim: false)
         case .result(let title, let elapsed):
             HStack(spacing: 10) {
@@ -85,7 +85,14 @@ struct PillView: View {
         case .offer(let message, let choice):
             HStack(spacing: 12) {
                 Text(message).font(Typeface.sans.font(15, weight: 500)).lineLimit(1).truncationMode(.middle)
-                Button(choice.title, action: choice.run).buttonStyle(CapsuleButton())
+                Button(action: choice.run) {
+                    HStack(spacing: 8) {
+                        Text(choice.title)
+                        Text(L("Enter ↵")).foregroundStyle(.black.opacity(0.6))
+                    }
+                }
+                .buttonStyle(CapsuleButton())
+                .accessibilityLabel(choice.title)
             }
             .font(Typeface.sans.font(15)).fixedSize()
         case .hint(let message): Text(message).font(Typeface.sans.font(15, weight: 500)).fixedSize()
@@ -146,8 +153,8 @@ struct PillView: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Dismiss")
-        .help("Dismiss")
+        .accessibilityLabel(L("Dismiss"))
+        .help(L("Dismiss (Esc)"))
     }
 
     private var alignment: Alignment {

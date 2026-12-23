@@ -7,7 +7,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-scripts/get-fonts.sh || echo "Could not download Boska. Headings will use Geist." >&2
+scripts/get-fonts.sh || echo "Could not download Boska and Switzer. Vox will use Geist instead." >&2
 swift build -c release --product VoxApp
 bin="$(swift build -c release --show-bin-path)"
 app="build/Vox.app"
@@ -18,7 +18,7 @@ cp "$bin/VoxApp" "$app/Contents/MacOS/Vox"
 for bundle in "$bin"/*.bundle; do
   [ -e "$bundle" ] && cp -R "$bundle" "$app/Contents/Resources/"
 done
-cp -R Resources/AppIcon.icns Resources/Fonts "$app/Contents/Resources/"
+cp -R Resources/AppIcon.icns Resources/Fonts Resources/Languages "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<'PLIST'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

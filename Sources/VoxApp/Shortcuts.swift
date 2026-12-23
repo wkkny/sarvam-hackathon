@@ -23,7 +23,9 @@ enum TalkShortcut: Codable, Equatable {
             let name = shortcut.description.drop { "⌃⌥⇧⌘".contains($0) }
             return modifiers + [name.isEmpty ? "?" : String(name).capitalized]
         case .modifiers(let keys):
-            return ModifierKey.allCases.filter(keys.contains).map(\.label)
+            return ModifierKey.allCases.filter(keys.contains).map { key in
+                key.label.hasPrefix("Right ") ? L("Right %@", String(key.label.dropFirst(6))) : key.label
+            }
         }
     }
 
@@ -53,7 +55,7 @@ enum TalkShortcut: Codable, Equatable {
 
 extension KeyboardShortcuts.Name {
     static let talk = Self("talk")
-    /// `Esc` on its own, and `Esc` while the talk keys are still held. Both are active only while Vox is busy.
+    /// `Esc` on its own, and `Esc` while the talk keys are still held. Both are active only while the pill is showing.
     static let cancel = Self("cancel", default: .init(.escape))
     static let cancelWhileHeld = Self("cancelWhileHeld")
 }

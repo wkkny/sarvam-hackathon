@@ -22,13 +22,14 @@ The principles come from [Vercel's design guide](https://vercel.com/design.md), 
 | Heading | Boska | 18 | 600 | Section names |
 | Label | Geist | 14 | 500 | The main text of a row, and buttons |
 | Body | Geist | 14 | 400 | Text and fields |
-| Small | Geist | 13 | 400 | Supporting text |
+| Small | Switzer | 13 | 400 | Descriptions: help text and the second line of a row |
 | Data | Geist Mono | 12 | 400 | Times |
 
+- Switzer Regular is for descriptions only. The one under the statement on Home is 14.
 - Boska is for headings only. Its thin strokes are hard to read at small sizes.
-- Tighten letter spacing on large type only: -0.6 for the statement, -0.3 for titles.
+- Tighten letter spacing on large type only: -0.6 for the statement, -0.3 for titles. Use none for Indian scripts.
 - macOS supplies the scripts these fonts lack, such as Devanagari and Tamil.
-- **Licences:** Geist is open and included. Boska may be used inside the app, but its files may not be published. `scripts/get-fonts.sh` downloads it at build time, and Git ignores it. Without it, headings use Geist.
+- **Licences:** Geist is open and included. Boska and Switzer may be used inside the app, but their files may not be published. `scripts/get-fonts.sh` downloads them at build time, and Git ignores them. Without them, Vox uses Geist.
 
 ## Colour
 
@@ -40,7 +41,7 @@ The principles come from [Vercel's design guide](https://vercel.com/design.md), 
 | `faint` | `#737373` | `#8F8F8F` | Hints in empty fields, disabled buttons |
 | `hairline` | `#EAEAEA` | `#2E2E2E` | Lines between rows, button outlines |
 | `edge` | `#C9C9C9` | `#454545` | Outlines of fields and keys |
-| `wash` | `#F2F2F2` | `#1A1A1A` | Selected and hovered items |
+| `wash` | `#F2F2F2` | `#1A1A1A` | Selected and hovered items, keys in the statement |
 | `good` | `#107D32` | `#62C073` | Something is set up, such as the Sarvam key |
 | `danger` | `#CB2A2F` | `#FF6166` | Errors in the window |
 | `caution` | `#FFB224` | `#FFB224` | Errors and the last seconds of recording, in the pill |
@@ -53,7 +54,7 @@ Vox follows the Mac's light or dark setting. The pill is always black.
 - **Sidebar:** 152 wide, with an icon and a name for each page. A thin line separates it from the page. ⌘1 to ⌘5 switch pages.
 - **Pages:** every page uses `PageLayout`: 24 margins, 24 between sections, content up to 760 wide, aligned left.
 - **Sections:** `PageSection` puts a Boska heading 8 above a list.
-- **Controls:** `ControlRow` puts the name on the left and its control on the same line, at the right edge. Fields fill the space between. Help text goes underneath, and so do steps, such as choosing a shortcut.
+- **Controls:** `ControlRow` puts the name on the left and its control on the same line, at the right edge. Fields fill the space between. Help text goes underneath, and so do steps, such as choosing a shortcut. If the name and control do not fit on one line, as in some languages, the control drops below the name.
 - **Rows:** 8 above and below, with a thin line between them. The main text is on the left; times and actions are on the right.
 - Page controls belong in the page, never in the title bar. A title bar that changes height moves everything below it.
 - Controls that appear on hover keep their space, so rows do not jump.
@@ -79,6 +80,8 @@ Vox follows the Mac's light or dark setting. The pill is always black.
 | Switch | For on or off |
 | ⋯ menu | For less common actions on one item, such as editing or deleting the key |
 
+**Keys:** always draw a shortcut as keys, one box per key, with an `edge` outline. In the statement on Home they also have a `wash` fill, and the whole line shrinks to stay on one line.
+
 Buttons are 28 high, or 36 beside a field. Corners are 6, or 8 around a group.
 
 ## The pill
@@ -87,14 +90,17 @@ Buttons are 28 high, or 36 beside a field. Corners are 6, or 8 around a group.
 - It sits at the bottom, top, left or right, and grows from that edge.
 - Its shape is what people recognise, so nothing else in Vox is pill-shaped, except the button inside it and switches.
 - It has a thin outline and a soft shadow, because it floats over other apps.
-- It always has a close button.
+- It always has a close button. Esc also closes it, in every state.
+- An offer, such as searching the web, shows its key on the button: "Enter ↵". Enter accepts it, and any other key dismisses it.
 - With Reduce Motion on, it fades instead of growing, and the waveform stops moving on its own.
 
 ## Language
 
 - **Answer language** sets the language Vox answers in. The default, Auto-detect, uses the language the user spoke.
 - The list shows each language in its own script, so people can find theirs.
-- Buttons and short messages, such as "Opened Slack", are in English for now.
+- **App language** sets the text of the window, pill and menu. It follows the Mac's language by default and changes at once.
+- Every string on screen goes through `L("…")`, with its translations in `Resources/Languages`. A test fails if a language is missing one.
+- Leave room for longer text. Check at least Tamil and Malayalam, which run longest.
 
 ## Words
 
@@ -104,9 +110,9 @@ Buttons are 28 high, or 36 beside a field. Corners are 6, or 8 around a group.
 - Errors say what happened and what to do next.
 - No slogans, exclamation marks or em dashes.
 
-## App icon
+## App icon and Dock
 
-A white waveform on a black tile, drawn by `scripts/make-icon.swift`.
+A white waveform on a black tile, drawn by `scripts/make-icon.swift`. People can hide the Dock icon in Settings. Vox then stays in the menu bar.
 
 ## Checking changes
 
@@ -114,4 +120,4 @@ A white waveform on a black tile, drawn by `scripts/make-icon.swift`.
 swift build && .build/debug/VoxApp -renderPill <folder>
 ```
 
-This draws every page and pill state with made-up data. It also prints the title bar height and column positions, which must be the same on every page. Check light, dark and empty pages.
+This draws every page and pill state with made-up data. It also prints the title bar height and column positions, which must be the same on every page. Check light, dark and empty pages. Add `-appLanguage tamil` to draw another language.

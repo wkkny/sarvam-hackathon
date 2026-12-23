@@ -8,7 +8,15 @@ final class AppModel {
     enum Page: String, CaseIterable, Identifiable {
         case home, history, later, words, settings
         var id: Self { self }
-        var title: String { rawValue.capitalized }
+        var title: String {
+            switch self {
+            case .home: L("Home")
+            case .history: L("History")
+            case .later: L("Later")
+            case .words: L("Words")
+            case .settings: L("Settings")
+            }
+        }
         var icon: String {
             switch self {
             case .home: "house"
@@ -113,6 +121,7 @@ struct MainView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .font(TextRole.body.font)
+        .environment(\.locale, Localizer.shared.locale)
         .foregroundStyle(Color.ink)
         .tint(.ink)
         .frame(minWidth: 720, maxWidth: 960, minHeight: 480, maxHeight: 720)
@@ -150,7 +159,7 @@ private struct SidebarRow: View {
                 }
                 .foregroundStyle(isSelected || isHovered ? Color.ink : .quiet)
                 Spacer(minLength: 0)
-                if count > 0 { Text("\(count)").role(.small).foregroundStyle(Color.quiet) }
+                if count > 0 { Text("\(count)").font(Typeface.sans.font(13)).foregroundStyle(Color.quiet) }
             }
             .padding(.horizontal, 8).frame(height: 28)
             .background(isSelected ? Color.wash : .clear, in: .rect(cornerRadius: 6))

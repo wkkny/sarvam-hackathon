@@ -4,5 +4,6 @@ build/
 *.xcodeproj
 .swiftpm/
 .env*
-# Not allowed to be published. scripts/get-fonts.sh downloads it.
+# Not allowed to be published. scripts/get-fonts.sh downloads them.
 Resources/Fonts/Boska*
+Resources/Fonts/Switzer*

@@ -5,6 +5,7 @@ struct SettingsPage: View {
     @Bindable var model: AppModel
     @AppStorage(PillPosition.key) private var position = PillPosition.bottom
     @AppStorage(AnswerLanguage.key) private var language = AnswerLanguage.spoken
+    @AppStorage(DockIcon.key) private var hidesDockIcon = false
     @State private var key = ""
     @State private var status: Status = .idle
     @State private var isEditing = false
@@ -13,61 +14,69 @@ struct SettingsPage: View {
     enum Status: Equatable { case idle, checking, failed(String) }
 
     var body: some View {
-        PageLayout(title: "Settings") {
+        PageLayout(title: L("Settings")) {
             if model.hasKey && !isEditing { savedKey } else { keyForm }
             ShortcutSetupView(setup: model.setup)
-            ControlRow(name: "Answer language", detail: "Auto-detect uses the language you speak. You can always speak in any language.") {
-                Dropdown(name: "Answer language", options: AnswerLanguage.allCases.map { ($0, $0.title) }, selection: $language)
+            ControlRow(name: L("App language")) {
+                Dropdown(name: L("App language"), options: AnswerLanguage.allCases.map { ($0, $0 == .spoken ? L("Same as this Mac") : $0.title) },
+                         selection: Binding(get: { Localizer.shared.choice }, set: { Localizer.shared.choose($0) }))
             }
-            ControlRow(name: "Pill position") {
-                Segments(name: "Pill position", options: PillPosition.allCases.map { ($0, $0.rawValue.capitalized) }, selection: $position)
+            ControlRow(name: L("Answer language"), detail: L("Auto-detect uses the language you speak. You can always speak in any language.")) {
+                Dropdown(name: L("Answer language"), options: AnswerLanguage.allCases.map { ($0, $0 == .spoken ? L("Auto-detect") : $0.title) }, selection: $language)
+            }
+            ControlRow(name: L("Pill position")) {
+                Segments(name: L("Pill position"), options: PillPosition.allCases.map { ($0, $0.shortTitle) }, selection: $position)
                     .frame(maxWidth: 320)
             }
-            ControlRow(name: "Keep history", detail: "History, words and your Later list stay on this Mac. While you hold the shortcut, your voice goes to Sarvam along with your words and app names, to help it spell them.") {
-                Toggle("Keep history", isOn: Bindable(model.library).keepsHistory).labelsHidden().toggleStyle(VoxSwitch())
+            ControlRow(name: L("Hide Dock icon"), detail: L("Vox stays in the menu bar. Open this window from there.")) {
+                Toggle(L("Hide Dock icon"), isOn: $hidesDockIcon).labelsHidden().toggleStyle(VoxSwitch())
+                    .onChange(of: hidesDockIcon) { DockIcon.apply() }
+            }
+            ControlRow(name: L("Keep history"), detail: L("History, words and your Later list stay on this Mac. While you hold the shortcut, your voice goes to Sarvam along with your words and app names, to help it spell them.")) {
+                Toggle(L("Keep history"), isOn: Bindable(model.library).keepsHistory).labelsHidden().toggleStyle(VoxSwitch())
             }
         }
     }
 
     private var savedKey: some View {
-        ControlRow(name: "Sarvam key") {
+        ControlRow(name: L("Sarvam key")) {
             Icon(name: "checkmark.circle.fill").foregroundStyle(Color.good)
-            Text("Configured").role(.label).foregroundStyle(Color.good)
+            Text(L("Configured")).role(.label).foregroundStyle(Color.good)
             Menu {
-                Button("Edit", systemImage: "square.and.pencil") {
+                Button(L("Edit"), systemImage: "square.and.pencil") {
                     status = .idle
                     isEditing = true
                 }
-                Button("Delete", systemImage: "trash", role: .destructive) { confirmsDelete = true }
+                Button(L("Delete"), systemImage: "trash", role: .destructive) { confirmsDelete = true }
             } label: {
                 Image(systemName: "ellipsis").foregroundStyle(Color.quiet).frame(width: 28, height: 28).contentShape(.rect)
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help("Key options").accessibilityLabel("Key options")
+            .help(L("Key options")).accessibilityLabel(L("Key options"))
         } below: {
             if case .failed(let message) = status { Text(message).role(.small).foregroundStyle(Color.danger) }
         }
-        .confirmationDialog("Delete your Sarvam key?", isPresented: $confirmsDelete) {
-            Button("Delete key", role: .destructive, action: delete)
+        .confirmationDialog(L("Delete your Sarvam key?"), isPresented: $confirmsDelete) {
+            Button(L("Delete key"), role: .destructive, action: delete)
         } message: {
-            Text("Vox stops working until you add a key again. The key itself stays active in your Sarvam account.")
+            Text(L("Vox stops working until you add a key again. The key itself stays active in your Sarvam account."))
         }
     }
 
     private var keyForm: some View {
-        ControlRow(name: "Sarvam key") {
-            VoxField(prompt: model.hasKey ? "Paste a new key to replace it" : "Paste your key", text: $key, isSecret: true).onSubmit(save)
-            Button("Save", action: save).buttonStyle(VoxButton(kind: .primary, height: 36)).disabled(trimmed.isEmpty || status == .checking)
-            if model.hasKey { Button("Cancel", action: stopEditing).buttonStyle(VoxButton(height: 36)).disabled(status == .checking) }
+        ControlRow(name: L("Sarvam key")) {
+            VoxField(prompt: model.hasKey ? L("Paste a new key to replace it") : L("Paste your key"), text: $key, isSecret: true).onSubmit(save)
+            Button(L("Save"), action: save).buttonStyle(VoxButton(kind: .primary, height: 36)).disabled(trimmed.isEmpty || status == .checking)
+            if model.hasKey { Button(L("Cancel"), action: stopEditing).buttonStyle(VoxButton(height: 36)).disabled(status == .checking) }
         } below: {
             HStack {
                 switch status {
-                case .idle: Text("Stored in your keychain.").foregroundStyle(Color.quiet)
-                case .checking: Text("Checking…").foregroundStyle(Color.quiet)
+                case .idle: Text(L("Stored in your keychain.")).foregroundStyle(Color.quiet)
+                case .checking: Text(L("Checking…")).foregroundStyle(Color.quiet)
                 case .failed(let message): Text(message).foregroundStyle(Color.danger)
                 }
                 Spacer()
-                Button("Get a key ↗") { NSWorkspace.shared.open(URL(string: "https://indus.sarvam.ai")!) }.buttonStyle(.quiet)
+                Button(L("Get a key ↗")) { NSWorkspace.shared.open(URL(string: "https://indus.sarvam.ai")!) }.buttonStyle(.quiet)
             }
             .role(.small)
         }
@@ -83,7 +92,7 @@ struct SettingsPage: View {
 
     private func delete() {
         guard KeyStore.delete() else {
-            status = .failed("Couldn't delete it from your keychain")
+            status = .failed(L("Couldn't delete it from your keychain"))
             return
         }
         stopEditing()
@@ -98,13 +107,13 @@ struct SettingsPage: View {
         Task {
             do {
                 try await SarvamClient(key: candidate).validateKey()
-                guard KeyStore.save(candidate) else { throw VoxError.failed("Couldn't save to your keychain") }
+                guard KeyStore.save(candidate) else { throw VoxError.failed(L("Couldn't save to your keychain")) }
                 model.hasKey = true
                 stopEditing()
                 model.onKeyChange()
             } catch {
                 let error = VoxError(error)
-                status = .failed(error == .badKey ? "Sarvam didn't accept this key" : error.message)
+                status = .failed(error == .badKey ? L("Sarvam didn't accept this key") : L(error.message))
             }
         }
     }
