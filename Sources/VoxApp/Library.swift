@@ -3,9 +3,10 @@ import Observation
 import VoxCore
 
 struct HistoryItem: Codable, Identifiable {
-    enum Kind: String, Codable { case web, site, app, answer, later, word, media, agent, unknown }
+    enum Kind: String, Codable { case web, site, app, answer, later, word, media, dictation, agent, unknown }
     var id = UUID()
     var date = Date.now
+    /// What the user said, or an agent's message.
     let command: String
     let kind: Kind
     /// What happened, such as "Opened YouTube". For answers, the answer itself.
@@ -15,6 +16,9 @@ struct HistoryItem: Codable, Identifiable {
     /// Who said it and the full text, for messages from agents.
     var sender: String?
     var details: String?
+
+    /// An agent's message and dictated text were never commands.
+    var canRunAgain: Bool { ![.agent, .dictation].contains(kind) }
 }
 
 struct LaterItem: Codable, Identifiable {
@@ -77,7 +81,7 @@ final class Library {
 
     /// The usual wait over recent spoken commands, in seconds.
     var usualWait: Double? {
-        let waits = contents.history.compactMap(\.wait).prefix(50).sorted()
+        let waits = contents.history.filter { $0.kind != .dictation }.compactMap(\.wait).prefix(50).sorted()
         return waits.count >= 3 ? Double(waits[waits.count / 2]) / 1000 : nil
     }
 
@@ -100,7 +104,7 @@ final class Library {
 
     var suggestions: [String] {
         let known = contents.words.map(\.text) + contents.ignoredSuggestions + Keyterms.list(for: .init(apps: []))
-        return WordSuggestions.find(in: contents.history.filter { $0.kind != .agent }.map(\.command), known: known)
+        return WordSuggestions.find(in: contents.history.filter { ![.agent, .dictation].contains($0.kind) }.map(\.command), known: known)
     }
 
     func ignoreSuggestion(_ word: String) { contents.ignoredSuggestions.append(word) }

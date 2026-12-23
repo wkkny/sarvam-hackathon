@@ -62,6 +62,8 @@ enum PillState {
     case listening(isReady: Bool)
     case live(String)
     case result(HistoryItem.Kind, String, Duration?)
+    /// A result that needs a line of help under it.
+    case notice(HistoryItem.Kind, String, help: String)
     case summary([ResultLine], Duration?)
     case answer(String, to: String)
     case choices(String, [Choice])
@@ -76,6 +78,7 @@ enum PillState {
         case .hidden, .listening, .live, .choices: nil
         case .result, .hint: .seconds(2)
         case .failure: .seconds(4)
+        case .notice: .seconds(6)
         case .summary(let lines, _): .seconds(max(3, Double(lines.reduce(0) { $0 + $1.text.count }) / 12))
         case .offer: .seconds(8)
         // Roughly reading speed, with a floor.
@@ -114,6 +117,7 @@ enum PillState {
         case .hidden: "hidden"
         case .listening, .live: "voice"
         case .result: "result"
+        case .notice: "notice"
         case .summary: "summary"
         case .answer: "answer"
         case .choices: "choices"
@@ -136,6 +140,8 @@ final class PillModel {
     var isSpeaking = false
     /// The user asked to read all of an agent's message.
     var isExpanded = false
+    /// The words will be typed, not run.
+    var isDictating = false
     /// The question the user is replying to, while they speak.
     var replyingTo: AgentMessage?
     /// Such as "fn".

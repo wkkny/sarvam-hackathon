@@ -20,12 +20,17 @@ enum PillSnapshots {
             ("15-one-failed", .summary([app("Notes"), .init(kind: .app, text: L("No app called %@", "Instagram"), isFailure: true)], .milliseconds(198))),
             ("16-two-answers", .summary([.init(kind: .answer, text: "2 + 2 is 4."), .init(kind: .answer, text: "The capital of Assam is Dispur.")], .milliseconds(260))),
             ("10-later", .result(.later, "Saved for later", .milliseconds(274))), ("11-web", .result(.web, "Searched the web", .milliseconds(291))),
+            ("30-dictating", .listening(isReady: true)), ("31-dictating-live", .live("Kal ki meeting shaam 5 baje kar dete hain, theek hai?")),
+            ("32-dictating-long", .live("Hi Priya, kal shaam wali meeting ke notes bhej raha hoon, uske baad budget sheet bhi dekh lena please, jo humne saath mein banaya tha")),
+            ("33-pasted", .result(.dictation, L("Pasted"), .milliseconds(184))), ("34-copied", .result(.dictation, L("Copied"), .milliseconds(171))),
+            ("35-copied-permission", .notice(.dictation, L("Copied"), help: L("To paste, allow Vox under Accessibility in System Settings."))),
         ]
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         writeAgents(to: folder)
         for (name, state) in states {
             let model = PillModel()
             model.level = -22
+            model.isDictating = name.contains("dictating")
             model.state = state
             let renderer = ImageRenderer(content: PillView(model: model).frame(width: 520, height: 230).background(Color(white: 0.85)))
             renderer.scale = 2
@@ -68,7 +73,12 @@ enum PillSnapshots {
             try? rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "\(name).png"))
             window.orderOut(nil)
         }
-        let appModel = AppModel(library: Library(file: nil), setup: ShortcutSetup(trigger: TalkTrigger()), pill: PillModel(), hasKey: true, micStatus: .authorized)
+        // The app has settled the shortcut for this Mac by now. Start again, as someone new to Vox.
+        print("this Mac", TalkShortcut.saved(for: .command).description)
+        UserDefaults.standard.removeObject(forKey: "talkShortcut")
+        let trigger = TalkTrigger()
+        print("new user", TalkShortcut.saved(for: .command).description)
+        let appModel = AppModel(library: Library(file: nil), setup: ShortcutSetup(trigger: trigger, for: .command), dictation: ShortcutSetup(trigger: trigger, for: .dictation), pill: PillModel(), hasKey: true, micStatus: .authorized)
         let window = MainWindow.make(appModel)
         window.appearance = NSAppearance(named: .darkAqua)
         window.setFrameOrigin(.init(x: -5000, y: -5000))
@@ -84,9 +94,11 @@ enum PillSnapshots {
 
     /// Draws the window at each step of changing the shortcut, by sending it key events directly.
     static func writeSetup(to folder: URL) {
-        let saved = TalkShortcut.saved
-        defer { TalkShortcut.saved = saved }
-        let setup = ShortcutSetup(trigger: TalkTrigger())
+        let saved = HoldPurpose.allCases.map { ($0, TalkShortcut.saved(for: $0)) }
+        defer { for (purpose, shortcut) in saved { shortcut.save(for: purpose) } }
+        let trigger = TalkTrigger()
+        let dictation = ShortcutSetup(trigger: trigger, for: .dictation)
+        var setup = ShortcutSetup(trigger: trigger, for: .command)
         func key(_ type: NSEvent.EventType, _ code: UInt16, _ flags: NSEvent.ModifierFlags, _ text: String = "") {
             let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
                                          characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
@@ -116,6 +128,8 @@ enum PillSnapshots {
         print("combination", setup.step, setup.shortcut.description)
         setup.record()
         key(.flagsChanged, 61, .option); key(.flagsChanged, 61, [])
+        shot("4-clash")
+        key(.flagsChanged, 63, .function); key(.flagsChanged, 63, [])
         shot("4-trying")
         print("test press handled", setup.handleTestPress())
         shot("5-worked")
@@ -126,6 +140,19 @@ enum PillSnapshots {
         print("cmd-space", setup.step, setup.problem ?? "")
         key(.keyDown, 53, [], "\u{1B}")
         print("escape", setup.step, setup.shortcut.description)
+
+        trigger.set(.modifiers([.fn]), for: .command)
+        setup = dictation
+        shot("6-dictation")
+        setup.record()
+        key(.flagsChanged, 63, .function); key(.flagsChanged, 63, [])
+        shot("7-dictation-clash")
+        key(.keyDown, 53, [], "\u{1B}")
+        setup.turn(on: false)
+        shot("8-dictation-off")
+        print("off", trigger.shortcut(for: .dictation) == nil)
+        setup.turn(on: true)
+        print("on", trigger.shortcut(for: .dictation)?.description ?? "none")
     }
 
     /// Draws every page with made-up data. Never reads the user's own library or key.
@@ -134,7 +161,7 @@ enum PillSnapshots {
         let samples: [(String, HistoryItem.Kind, String, Int?, Double)] = [
             ("YouTube pe Arijit ke gaane laga do", .site, "Searched YouTube", 162, 4), ("Slack kholo", .app, "Opened Slack", 148, 11),
             ("Recursion kya hota hai?", .answer, "रिकर्शन एक ऐसी तकनीक है जिसमें कोई फंक्शन खुद को ही कॉल करता है, जब तक कोई बेस केस न आ जाए।", 338, 26),
-            ("Search Blaxel pricing", .web, "Searched the web", 291, 41), ("Baad mein yaad dilana, book tickets", .later, "Saved for later", 274, 58),
+            ("Kal ki meeting shaam 5 baje kar dete hain, theek hai?", .dictation, L("Pasted"), 184, 33), ("Search Blaxel pricing", .web, "Searched the web", 291, 41), ("Baad mein yaad dilana, book tickets", .later, "Saved for later", 274, 58),
             ("Open the Blaxel dashboard", .unknown, "No app called Blaxel", nil, 1500), ("YouTube pe Arijit live", .site, "Searched YouTube", 155, 1530),
         ]
         for (name, isEmpty) in [("full", false), ("light", false), ("empty", true)] {
@@ -147,7 +174,9 @@ enum PillSnapshots {
                 library.saveForLater("Book tickets")
                 for word in [Word("Kubernetes"), Word("standup", shortFor: "Slack"), Word("Aarohi Deshmukh")] { library.add(word!) }
             }
-            let model = AppModel(library: library, setup: ShortcutSetup(trigger: TalkTrigger()), pill: PillModel(), hasKey: !isEmpty, micStatus: isEmpty ? .notDetermined : .authorized)
+            let trigger = TalkTrigger()
+            let model = AppModel(library: library, setup: ShortcutSetup(trigger: trigger, for: .command), dictation: ShortcutSetup(trigger: trigger, for: .dictation), pill: PillModel(), hasKey: !isEmpty, micStatus: isEmpty ? .notDetermined : .authorized)
+            model.macOSUsesFn = isEmpty
             // One window for every page, as in the app, so anything that moves between pages shows up here.
             let window = MainWindow.make(model)
             window.appearance = NSAppearance(named: name == "light" ? .aqua : .darkAqua)

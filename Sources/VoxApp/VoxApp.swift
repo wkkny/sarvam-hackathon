@@ -10,6 +10,7 @@ struct VoxApp: App {
     var body: some Scene {
         MenuBarExtra("Vox", systemImage: "waveform") {
             Text(L("Hold %@ and speak", delegate.setup.shortcut.description))
+            if delegate.dictation.isOn { Text(L("Hold %@ to dictate", delegate.dictation.shortcut.description)) }
             Divider()
             Picker(L("Pill position"), selection: $position) {
                 ForEach(PillPosition.allCases) { Text($0.title).tag($0) }
@@ -25,8 +26,11 @@ struct VoxApp: App {
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    private let trigger = TalkTrigger()
-    private(set) lazy var setup = ShortcutSetup(trigger: trigger)
+    private let trigger = TalkTrigger {
+        FileManager.default.fileExists(atPath: Library.standardFile.path) || KeyStore.load() != nil
+    }
+    private(set) lazy var setup = ShortcutSetup(trigger: trigger, for: .command)
+    private(set) lazy var dictation = ShortcutSetup(trigger: trigger, for: .dictation)
     private var controller: CommandController?
     private var window: MainWindow?
     private var server: SocketServer?
@@ -52,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         #endif
         let pill = PillPanel()
-        let model = AppModel(library: Library(), setup: setup, pill: pill.model, hasKey: KeyStore.load() != nil,
+        let model = AppModel(library: Library(), setup: setup, dictation: dictation, pill: pill.model, hasKey: KeyStore.load() != nil,
                              micStatus: AVCaptureDevice.authorizationStatus(for: .audio))
         let window = MainWindow(model: model)
         let controller = CommandController(trigger: trigger, pill: pill, model: model) { window.show(.settings) }

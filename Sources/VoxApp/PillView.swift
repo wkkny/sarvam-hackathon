@@ -59,7 +59,8 @@ struct PillView: View {
 
     private var hasBadge: Bool {
         switch model.state {
-        case .result, .offer, .failure: true
+        case .result, .notice, .offer, .failure: true
+        case .listening, .live: model.isDictating
         default: false
         }
     }
@@ -78,7 +79,7 @@ struct PillView: View {
     @ViewBuilder private var content: some View {
         switch model.state {
         case .hidden: EmptyView()
-        case .listening(let isReady): voice(isReady ? L("Listening") : "", dim: true)
+        case .listening(let isReady): voice(isReady ? model.isDictating ? L("Dictating") : L("Listening") : "", dim: true)
         case .live(let text): voice(text, dim: false)
         case .result(let kind, let title, let elapsed):
             HStack(spacing: 10) {
@@ -90,6 +91,15 @@ struct PillView: View {
                 }
             }
             .font(Typeface.sans.font(15)).lineLimit(1).fixedSize()
+        case .notice(let kind, let title, let help):
+            HStack(spacing: 10) {
+                Badge(icon: kind.icon, color: kind.pillColor)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(Typeface.sans.font(15, weight: 500))
+                    Text(help).font(Typeface.sans.font(13)).foregroundStyle(Color.pillQuiet).frame(maxWidth: 340, alignment: .leading)
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true).padding(.vertical, 9)
         case .summary(let lines, let elapsed): summary(lines, elapsed)
         case .answer(let text, let question):
             VStack(alignment: .leading, spacing: 8) {
@@ -191,7 +201,9 @@ struct PillView: View {
     private func voice(_ text: String, dim: Bool) -> some View {
         HStack(spacing: 11) {
             if let message = model.replyingTo { AgentBadge(message: message, isSpeaking: false) }
-            Waveform(level: model.level, isWorking: model.isWorking, color: model.replyingTo == nil ? .white : HistoryItem.Kind.agent.pillColor)
+            if model.isDictating { Badge(icon: HistoryItem.Kind.dictation.icon, color: HistoryItem.Kind.dictation.pillColor) }
+            Waveform(level: model.level, isWorking: model.isWorking,
+                     color: model.isDictating ? HistoryItem.Kind.dictation.pillColor : model.replyingTo == nil ? .white : HistoryItem.Kind.agent.pillColor)
             if !text.isEmpty {
                 // Long commands keep their newest words in view.
                 Text(text.count > 90 ? "…" + text.suffix(88).drop { $0 != " " }.dropFirst() : text).font(Typeface.sans.font(15, weight: 500))

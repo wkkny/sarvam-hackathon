@@ -21,6 +21,8 @@ struct SettingsPage: View {
         PageLayout(title: L("Settings")) {
             if model.hasKey && !isEditing { savedKey } else { keyForm }
             ShortcutSetupView(setup: model.setup)
+            ShortcutSetupView(setup: model.dictation)
+            if model.warnsAboutFn { FnNotice() }
             ControlRow(name: L("Theme"), detail: L("Changes this window. The pill is always black.")) {
                 Dropdown(name: L("Theme"), options: Theme.allCases.map { ($0, $0.title) }, selection: Bindable(Look.shared).theme)
             }

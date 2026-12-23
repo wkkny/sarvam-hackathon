@@ -18,8 +18,10 @@ struct HistoryRow: View {
             .textSelection(.enabled)
             Spacer(minLength: 0)
             // Always in the layout, so rows do not shift on hover.
-            if item.kind != .agent {
+            if item.canRunAgain {
                 Button(L("Run again"), action: runAgain).buttonStyle(.quiet).opacity(isHovered ? 1 : 0)
+            } else if item.kind == .dictation {
+                Button(L("Copy"), action: copy).buttonStyle(.quiet).opacity(isHovered ? 1 : 0)
             } else if let read, item.details != nil {
                 Button(L("Read more"), action: read).buttonStyle(.quiet)
             }
@@ -33,14 +35,18 @@ struct HistoryRow: View {
         .contentShape(.rect)
         .onHover { isHovered = $0 }
         .contextMenu {
-            if item.kind != .agent { Button(L("Run again"), action: runAgain) }
-            Button(L("Copy")) {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(item.kind == .answer ? item.outcome : item.details ?? item.command, forType: .string)
-            }
+            if item.canRunAgain { Button(L("Run again"), action: runAgain) }
+            Button(L("Copy"), action: copy)
             if let delete { Button(L("Delete"), role: .destructive, action: delete) }
         }
-        .accessibilityActions { if item.kind != .agent { Button(L("Run again"), action: runAgain) } }
+        .accessibilityActions {
+            if item.canRunAgain { Button(L("Run again"), action: runAgain) } else if item.kind == .dictation { Button(L("Copy"), action: copy) }
+        }
+    }
+
+    private func copy() {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(item.kind == .answer ? item.outcome : item.details ?? item.command, forType: .string)
     }
 }
 

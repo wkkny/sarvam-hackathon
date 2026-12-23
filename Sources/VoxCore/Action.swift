@@ -20,16 +20,33 @@ public enum MediaCommand: String, Sendable, CaseIterable {
     case resume = "play_or_resume", pause, next, previous
 }
 
+/// A player the user named. Without a name, a command acts on whatever macOS says is current.
+public enum MediaPlayer: String, Sendable, CaseIterable {
+    case spotify, youtube
+
+    public var name: String {
+        switch self {
+        case .spotify: "Spotify"
+        case .youtube: "YouTube"
+        }
+    }
+}
+
 public enum Action: Equatable, Sendable {
     case webSearch(query: String)
     case siteSearch(Site, query: String)
+    /// A song, artist or playlist to play in the Spotify app.
+    case playOnSpotify(query: String)
     case openApp(name: String)
     case findFile(query: String, type: String?, modified: String?)
     case startFocus(goal: String?, minutes: Int)
     case saveForLater(String)
     case rememberWord(Word)
-    case media(MediaCommand)
+    case media(MediaCommand, on: MediaPlayer?)
     case answer(text: String, language: String?)
+
+    /// The model picks it like a site, which it already does well.
+    static let spotify = "spotify"
 
     /// Nil if the tool is unknown or a required argument is missing, so nothing runs on a half-valid reply.
     init?(tool: String, arguments: Data) {
@@ -49,8 +66,12 @@ public enum Action: Equatable, Sendable {
             guard let query = text(args.query) else { return nil }
             self = .webSearch(query: query)
         case "site_search":
-            guard let query = text(args.query), let site = args.site.flatMap(Site.init) else { return nil }
-            self = .siteSearch(site, query: query)
+            guard let query = text(args.query) else { return nil }
+            if args.site == Self.spotify {
+                self = .playOnSpotify(query: query)
+            } else if let site = args.site.flatMap(Site.init) {
+                self = .siteSearch(site, query: query)
+            } else { return nil }
         case "open_app":
             guard let name = text(args.name) else { return nil }
             self = .openApp(name: name)
@@ -68,7 +89,8 @@ public enum Action: Equatable, Sendable {
             self = .rememberWord(word)
         case "control_media":
             guard let command = args.command.flatMap(MediaCommand.init) else { return nil }
-            self = .media(command)
+            // The model is not asked which player. `MediaPlayer.assign` works it out from the command.
+            self = .media(command, on: nil)
         case "answer":
             guard let answer = text(args.text) else { return nil }
             self = .answer(text: answer, language: text(args.language))
@@ -104,6 +126,11 @@ public enum SearchURL {
         case .github: make("https://github.com/search", "q", query)
         case .wikipedia: make("https://en.wikipedia.org/w/index.php", "search", query)
         }
+    }
+
+    /// Opens the search inside the Spotify app.
+    public static func spotify(_ query: String) -> URL {
+        URL(string: "spotify:search:" + (query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))!
     }
 
     private static func make(_ base: String, _ key: String, _ value: String, extra: [URLQueryItem] = []) -> URL {

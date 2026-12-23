@@ -34,11 +34,11 @@ public struct SarvamClient: Sendable {
         return request
     }
 
-    func postJSON(_ path: String, _ body: [String: Any], timeout: TimeInterval) async throws -> Data {
+    func postJSON(_ path: String, _ body: JSON, timeout: TimeInterval) async throws -> Data {
         var request = request(path, timeout: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.httpBody = body.data
         return try await send(request)
     }
 

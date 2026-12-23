@@ -7,6 +7,7 @@ struct HomePage: View {
     var body: some View {
         PageLayout {
             statement
+            if model.warnsAboutFn { FnNotice() }
             if !model.hasKey || model.micStatus != .authorized { setupSteps }
             ControlRow(name: L("Type instead")) {
                 VoxField(prompt: "Slack kholo", text: $typed, icon: "chevron.right").onSubmit(runTyped)
@@ -25,14 +26,28 @@ struct HomePage: View {
             }
             .frame(maxWidth: .infinity, minHeight: 48, alignment: .bottomLeading)
             Text(detail).font(Typeface.text.font(14)).foregroundStyle(Color.quiet)
+            if model.dictation.isOn { dictation.padding(.top, 8) }
         }
         .accessibilityElement(children: .combine)
     }
 
+    /// "Hold Right ⌥ to dictate".
+    private var dictation: some View {
+        let parts = Self.around(L("Hold %@ to dictate"))
+        return HStack(spacing: 6) {
+            if let before = parts.first, !before.isEmpty { Text(before) }
+            Keycaps(labels: model.dictation.shortcut.keycaps, isActive: false)
+            if parts.count > 1, !parts[1].isEmpty { Text(parts[1]) }
+        }
+        .role(.label)
+    }
+
+    /// Each language puts the keys in its own place, so split its sentence around them.
+    private static func around(_ sentence: String) -> [String] { sentence.components(separatedBy: "%@").map { $0.trimmingCharacters(in: .whitespaces) } }
+
     /// "Hold fn and speak", with the shortcut drawn as keys. Uses the largest size that fits on one line.
     private var instruction: some View {
-        // Each language puts the keys in its own place, so split its sentence around them.
-        let parts = L("Hold %@ and speak").components(separatedBy: "%@").map { $0.trimmingCharacters(in: .whitespaces) }
+        let parts = Self.around(L("Hold %@ and speak"))
         return ViewThatFits(in: .horizontal) {
             ForEach([40, 34, 28, 22] as [CGFloat], id: \.self) { size in
                 HStack(spacing: size * 0.25) {
@@ -49,9 +64,9 @@ struct HomePage: View {
     /// What Vox is hearing or has just done, or nil when it is waiting.
     private var spoken: String? {
         switch model.pill.state {
-        case .listening: L("Listening")
+        case .listening: model.pill.isDictating ? L("Dictating") : L("Listening")
         case .live(let text): text
-        case .result(_, let title, _): title
+        case .result(_, let title, _), .notice(_, let title, _): title
         case .summary(let lines, _): lines.map { $0.label ?? $0.text }.joined(separator: " · ")
         default: nil
         }

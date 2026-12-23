@@ -33,19 +33,30 @@ final class AppModel {
     var reading: HistoryItem?
     var hasKey: Bool
     var micStatus: AVAuthorizationStatus
+    /// macOS also reacts to fn. Checked again whenever the window is opened or comes to the front.
+    var macOSUsesFn = FnKey.isUsedByMacOS
     let library: Library
     let setup: ShortcutSetup
+    let dictation: ShortcutSetup
     let pill: PillModel
     @ObservationIgnored var run: (String) -> Void = { _ in }
     @ObservationIgnored var onKeyChange: () -> Void = {}
     @ObservationIgnored var askForMicrophone: () -> Void = {}
 
-    init(library: Library, setup: ShortcutSetup, pill: PillModel, hasKey: Bool, micStatus: AVAuthorizationStatus) {
+    init(library: Library, setup: ShortcutSetup, dictation: ShortcutSetup, pill: PillModel, hasKey: Bool, micStatus: AVAuthorizationStatus) {
         self.library = library
         self.setup = setup
+        self.dictation = dictation
+        setup.other = dictation
+        dictation.other = setup
         self.pill = pill
         self.hasKey = hasKey
         self.micStatus = micStatus
+    }
+
+    /// Only fn alone is a problem. With another key, macOS leaves it to Vox.
+    var warnsAboutFn: Bool {
+        macOSUsesFn && [setup, dictation].contains { $0.isOn && $0.shortcut == .modifiers([.fn]) }
     }
 
     var isRecording: Bool {
@@ -99,9 +110,12 @@ final class MainWindow: NSObject, NSWindowDelegate {
     }
 
     // Leaving partway through keeps the old shortcut working.
-    func windowWillClose(_ notification: Notification) { model.setup.cancel() }
-    func windowDidResignKey(_ notification: Notification) { if model.setup.step == .recording { model.setup.cancel() } }
-    func windowDidBecomeKey(_ notification: Notification) { model.micStatus = AVCaptureDevice.authorizationStatus(for: .audio) }
+    func windowWillClose(_ notification: Notification) { for setup in [model.setup, model.dictation] { setup.cancel() } }
+    func windowDidResignKey(_ notification: Notification) { for setup in [model.setup, model.dictation] where setup.step == .recording { setup.cancel() } }
+    func windowDidBecomeKey(_ notification: Notification) {
+        model.micStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+        model.macOSUsesFn = FnKey.isUsedByMacOS
+    }
 }
 
 struct MainView: View {

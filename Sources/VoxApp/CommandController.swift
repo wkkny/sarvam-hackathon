@@ -3,7 +3,7 @@ import AVFoundation
 import KeyboardShortcuts
 import VoxCore
 
-/// Runs one voice command at a time: record, transcribe, route, act.
+/// Runs one voice command at a time: record, transcribe, route, act. A dictation is typed instead of routed.
 final class CommandController {
     private let pill: PillPanel
     private let model: AppModel
@@ -23,6 +23,8 @@ final class CommandController {
     private var command: Task<Void, Never>?
     private var holdWatch: Task<Void, Never>?
     private var isRecording = false
+    /// Which shortcut started the latest recording.
+    private var purpose = HoldPurpose.command
     /// The user said the command, so an answer may be spoken too.
     private var isSpoken = false
     /// The recording in progress. Live text from an older one is ignored.
@@ -55,13 +57,14 @@ final class CommandController {
         }
         pill.onTakesEscape = { [weak self] in
             guard let self else { return }
-            CancelShortcut.setEnabled($0, whileHolding: trigger.shortcut)
+            CancelShortcut.setEnabled($0, whileHolding: trigger.shortcut(for: purpose))
         }
-        CancelShortcut.setEnabled(false, whileHolding: trigger.shortcut)
+        CancelShortcut.setEnabled(false, whileHolding: nil)
         pill.model.onDismiss = { [weak self] in self?.cancel() }
-        trigger.onDown = { [weak self] in self?.keyDown() }
-        trigger.onUp = { [weak self] in self?.keyUp() }
-        trigger.onInterrupted = { [weak self] in if self?.isRecording == true { self?.cancel() } }
+        trigger.onDown = { [weak self] in self?.keyDown($0) }
+        // The other shortcut does nothing during a recording, so letting go of it must not end the recording.
+        trigger.onUp = { [weak self] in if self?.purpose == $0 { self?.keyUp() } }
+        trigger.onInterrupted = { [weak self] in if self?.isRecording == true, self?.purpose == $0 { self?.cancel() } }
         KeyboardShortcuts.onKeyDown(for: .cancel) { [weak self] in self?.cancel() }
         KeyboardShortcuts.onKeyDown(for: .cancelWhileHeld) { [weak self] in self?.cancel() }
         startInbox()
@@ -72,10 +75,13 @@ final class CommandController {
 
     // MARK: Shortcut
 
-    private func keyDown() {
-        guard !isRecording, !model.setup.handleTestPress() else { return }
-        command?.cancel()
-        let question = inbox.questionToAnswer
+    private func keyDown(_ purpose: HoldPurpose) {
+        guard !isRecording, !(purpose == .command ? model.setup : model.dictation).handleTestPress() else { return }
+        // A dictation that has been spoken is still typed, even if the user has already started the next thing.
+        let earlier = self.purpose == .dictation ? command : nil
+        if earlier == nil { command?.cancel() }
+        // Only the talk shortcut answers an agent. A question that dictation covers comes back afterwards.
+        let question = purpose == .command ? inbox.questionToAnswer : nil
         // First, so the microphone does not hear Vox.
         stopSpeaking()
         guard let client else {
@@ -88,8 +94,12 @@ final class CommandController {
         timing = Timing()
         isRecording = true
         isSpoken = true
+        self.purpose = purpose
+        pill.model.isDictating = purpose == .dictation
         pill.model.replyingTo = question
         pill.show(.listening(isReady: false))
+        // The pill may already have been up for the other shortcut, whose keys go with Esc.
+        CancelShortcut.setEnabled(true, whileHolding: trigger.shortcut(for: purpose))
         watchHold()
 
         let audio = recorder.start(
@@ -97,8 +107,8 @@ final class CommandController {
             onFailure: { [weak self] in Task { @MainActor in self?.fail(VoxError.failed(L("The microphone didn't start"))) } }
         )
         let words = WordBook(model.library.words)
-        // A reply goes back to the agent as it is, so there is nothing to route.
-        let router = question == nil ? GuessingRouter(router: Router(client: client, answersIn: .saved), words: words) : nil
+        // A reply goes back to the agent as it is, and a dictation is typed as it is, so there is nothing to route.
+        let router = question == nil && purpose == .command ? GuessingRouter(router: Router(client: client, answersIn: .saved), words: words) : nil
         self.router = router
         let id = UUID()
         recordingID = id
@@ -110,7 +120,11 @@ final class CommandController {
                 let transcript = try await transcriber.transcribe(audio) { text in
                     Task { @MainActor in self?.partial(words.correct(text), from: id) }
                 }
-                if let question {
+                await earlier?.value
+                if purpose == .dictation {
+                    try Task.checkCancellation()
+                    await self?.type(words.correct(transcript), from: id)
+                } else if let question {
                     try Task.checkCancellation()
                     self?.reply(words.correct(transcript), to: question)
                 } else if let router {
@@ -118,7 +132,7 @@ final class CommandController {
                 }
             } catch {
                 // A cancelled command was replaced or dismissed, so it has nothing to report.
-                guard !Task.isCancelled else { return }
+                guard !Task.isCancelled, self?.recordingID == id else { return }
                 self?.fail(VoxError(error))
             }
         }
@@ -146,7 +160,7 @@ final class CommandController {
                 let granted = await AVCaptureDevice.requestAccess(for: .audio)
                 model.micStatus = AVCaptureDevice.authorizationStatus(for: .audio)
                 recorder.prepare()
-                pill.show(granted ? .hint(L("Ready. Hold %@ and speak", trigger.shortcut.description)) : .failure(L("Vox needs the microphone")))
+                pill.show(granted ? .hint(L("Ready. Hold %@ and speak", model.setup.shortcut.description)) : .failure(L("Vox needs the microphone")))
             }
         } else {
             pill.show(.failure(L("Allow the microphone in System Settings")))
@@ -160,6 +174,7 @@ final class CommandController {
         command?.cancel()
         stopSpeaking()
         isSpoken = false
+        pill.model.isDictating = false
         pill.model.replyingTo = nil
         timing = Timing()
         let words = WordBook(model.library.words)
@@ -186,7 +201,7 @@ final class CommandController {
                 guard !Task.isCancelled, let self, isRecording else { return }
                 let held = timing.sinceStart
                 pill.model.secondsLeft = held > .seconds(25) ? max(0, 30 - Int(held / .seconds(1))) : nil
-                if !trigger.modifiersHeld || held > .seconds(30) {
+                if !trigger.modifiersHeld(for: purpose) || held > .seconds(30) {
                     keyUp()
                     return
                 }
@@ -210,6 +225,25 @@ final class CommandController {
         } else {
             pill.hide()
         }
+    }
+
+    /// Puts dictated words where the user is typing.
+    private func type(_ text: String, from recording: UUID) async {
+        if recording == recordingID {
+            timing.mark(.transcript)
+            pill.show(.live(text))
+        }
+        // In its own task, so Esc cannot stop it before it gives the clipboard back.
+        let outcome = await Task { await TextInserter.insert(text) }.value
+        let title = outcome == .pasted ? L("Pasted") : L("Copied")
+        // If not, the pill and the timing now belong to something else. The text still arrived.
+        let isCurrent = !Task.isCancelled && recording == recordingID
+        record(text, .dictation, title, isTimed: isCurrent)
+        guard isCurrent else { return }
+        let elapsed = timing.mark(.action)
+        finish(outcome == .copiedNeedsPermission
+            ? .notice(.dictation, title, help: L("To paste, allow Vox under Accessibility in System Settings."))
+            : .result(.dictation, title, elapsed))
     }
 
     /// Never run as a command, even if the agent has stopped waiting.
@@ -280,12 +314,12 @@ final class CommandController {
         if let action = plan.actions.first, plan.actions.count == 1, plan.missed == 0 {
             try await perform(action, transcript: transcript)
         } else {
-            perform(plan, transcript: transcript)
+            try await perform(plan, transcript: transcript)
         }
     }
 
     /// Runs several actions in the order they were said, then reports on all of them together.
-    private func perform(_ plan: Plan, transcript: String) {
+    private func perform(_ plan: Plan, transcript: String) async throws {
         // An app the user still has to pick holds its place with nil.
         var lines: [ResultLine?] = [], opened: [String] = [], unclear: [(line: Int, matches: [InstalledApp])] = [], answers: [(text: String, language: String?)] = []
         for action in plan.actions {
@@ -303,6 +337,8 @@ final class CommandController {
                     lines.append(nil)
                 }
             case .answer(let text, let language): answers.append((text, language))
+            case .playOnSpotify(let query): lines.append(Self.line(for: try await Spotify.play(query), query))
+            case .media(let command, let player): lines.append(Self.line(for: await MediaControl.run(command, on: player), command, player))
             default: lines.append(carryOut(action))
             }
         }
@@ -349,17 +385,40 @@ final class CommandController {
         case .saveForLater(let item):
             model.library.saveForLater(item)
             return .init(kind: .later, text: L("Saved for later"), label: item)
-        case .media(let command):
-            guard MediaControl.run(command) else { return .init(kind: .media, text: L("Couldn't control the player"), isFailure: true) }
-            return .init(kind: .media, text: command.title)
         case .findFile: return .init(kind: .unknown, text: L("Opening files is coming next"), isFailure: true)
         case .startFocus: return .init(kind: .unknown, text: L("Focus sessions are coming soon"), isFailure: true)
-        case .openApp, .answer: return .init(kind: .unknown, text: "", isFailure: true)
+        case .openApp, .answer, .playOnSpotify, .media: return .init(kind: .unknown, text: "", isFailure: true)
+        }
+    }
+
+    private static func line(for outcome: MediaOutcome, _ command: MediaCommand, _ player: MediaPlayer?) -> ResultLine {
+        switch outcome {
+        case .done: .init(kind: .media, text: command.title)
+        case .nothingToControl where player == .youtube && command == .resume: .init(kind: .media, text: L("No YouTube video to resume"), isFailure: true)
+        case .nothingToControl: .init(kind: .media, text: player.map { L("Nothing is playing on %@", $0.name) } ?? L("Couldn't control the player"), isFailure: true)
+        case .failed where player != nil && !MediaControl.isAllowed: .init(kind: .media, text: L("Allow Accessibility for Vox to control %@", player!.name), isFailure: true)
+        case .failed: .init(kind: .media, text: L("Couldn't control the player"), isFailure: true)
+        }
+    }
+
+    private static func line(for outcome: Spotify.Outcome, _ query: String) -> ResultLine {
+        switch outcome {
+        case .playing(let song): .init(kind: .media, text: L("Playing %@", song), label: song)
+        case .searched: .init(kind: .media, text: L("Press play in Spotify"), label: "\(query) · Spotify")
+        case .needsPermission: .init(kind: .media, text: L("Allow Accessibility for Vox to play songs"), isFailure: true)
+        case .notInstalled: .init(kind: .media, text: L("No app called %@", "Spotify"), isFailure: true)
         }
     }
 
     private func perform(_ action: Action, transcript: String) async throws {
         switch action {
+        case .playOnSpotify(let query):
+            let line = Self.line(for: try await Spotify.play(query), query)
+            try Task.checkCancellation()
+            guard !line.isFailure else { return pill.show(.failure(line.text)) }
+            let elapsed = timing.mark(.action)
+            record(transcript, .media, line.text)
+            finish(.result(.media, line.text, elapsed))
         case .webSearch(let query):
             open(SearchURL.web(query), title: L("Searched the web"), kind: .web, transcript)
         case .siteSearch(let site, let query):
@@ -383,8 +442,10 @@ final class CommandController {
             record(transcript, .answer, text)
             pill.show(.answer(text, to: transcript))
             if !speakAnswer(text, language: language) { timing.save() }
-        case .media:
-            let elapsed = timing.mark(.action), line = carryOut(action)
+        case .media(let command, let player):
+            let line = Self.line(for: await MediaControl.run(command, on: player), command, player)
+            try Task.checkCancellation()
+            let elapsed = timing.mark(.action)
             guard !line.isFailure else { return pill.show(.failure(line.text)) }
             record(transcript, .media, line.text)
             finish(.result(.media, line.text, elapsed))
@@ -484,7 +545,7 @@ final class CommandController {
             guard client != nil else { return .failure(.setup, "The user can't reply until they add a Sarvam API key in Vox's Settings") }
             guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return .failure(.setup, "The user can't reply until they allow Vox to use the microphone") }
         }
-        pill.model.shortcut = trigger.shortcut.description
+        pill.model.shortcut = model.setup.shortcut.description
         return await inbox.post(message, waits: message.isQuestion || request.wait == true, timeout: message.isQuestion ? min(3600, max(5, request.timeout ?? 120)) : nil)
     }
 
@@ -562,7 +623,7 @@ final class CommandController {
             hasKey: client != nil,
             microphone: microphone,
             activity: isRecording ? .listening : pill.model.state.kind == "voice" ? .working : .idle,
-            shortcut: trigger.shortcut.description
+            shortcut: model.setup.shortcut.description
         )
     }
 
@@ -603,6 +664,15 @@ final class CommandController {
         case .siteSearch(let site, let query):
             let url = SearchURL.site(site, query), line = carryOut(action)
             return line.isFailure ? failed(.failed, "Couldn't open the browser") : done("Searched %@", site.name, line: line, url: url)
+        case .playOnSpotify(let query):
+            guard let outcome = try? await Spotify.play(query) else { return failed(.failed, "Couldn't play it in Spotify") }
+            let line = Self.line(for: outcome, query)
+            return switch outcome {
+            case .playing(let song): done("Playing %@", song, line: line)
+            case .searched: failed(.failed, "Opened the search in Spotify, but couldn't press play")
+            case .needsPermission: failed(.setup, "Opened the search in Spotify. To play songs, the user must allow Vox under Accessibility in System Settings")
+            case .notInstalled: failed(.notFound, "Spotify is not installed")
+            }
         case .openApp(let name):
             await appScan?.value
             let matches = apps.matches(name)
@@ -618,9 +688,14 @@ final class CommandController {
             return (.init(message: text, action: HistoryItem.Kind.answer.rawValue, language: language), .init(kind: .answer, text: text))
         case .rememberWord(let word): return done("Remembered %@", word.text, line: carryOut(action))
         case .saveForLater: return done("Saved for later", line: carryOut(action))
-        case .media(let command):
-            let line = carryOut(action)
-            return line.isFailure ? failed(.failed, "Couldn't control the player") : done(command.englishTitle, line: line)
+        case .media(let command, let player):
+            let outcome = await MediaControl.run(command, on: player)
+            return switch outcome {
+            case .done: done(command.englishTitle, line: Self.line(for: outcome, command, player))
+            case .nothingToControl: failed(.notFound, "Nothing to control\(player.map { " on \($0.name)" } ?? "")")
+            case .failed where player != nil && !MediaControl.isAllowed: failed(.setup, "To control \(player!.name), the user must allow Vox under Accessibility in System Settings")
+            case .failed: failed(.failed, "Couldn't control the player")
+            }
         case .findFile: return failed(.notAvailable, "Vox can't open files yet")
         case .startFocus: return failed(.notAvailable, "Vox can't start focus sessions yet")
         }

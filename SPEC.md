@@ -68,7 +68,7 @@ Deleting files, sending messages, shell commands, wake word, searching inside do
 
 Rules:
 
-- Default shortcut: `Control + Option + Space`. `Option + Space` clashes with common launchers. Combinations can include `fn`, such as `fn Space`; `KeyboardShortcuts` drops `fn`, so Vox registers those itself. While the user is choosing, a key that is down but never arrives has been taken by another app, and Vox says so.
+- Default shortcuts: hold `fn` for a command, right Option to dictate (3.7). Someone who used an earlier version without choosing a shortcut keeps `Control + Option + Space`. Combinations can include `fn`, such as `fn Space`; `KeyboardShortcuts` drops `fn`, so Vox registers those itself. While the user is choosing, a key that is down but never arrives has been taken by another app, and Vox says so.
 - **Changing it:** the user holds the keys they want and lets go. Vox shows the keys live, refuses ones used for typing or by macOS, then asks the user to hold them once to prove they work.
 - **Modifier-only shortcuts** such as right Option or fn are allowed. Vox reads key state 40 times a second, only when such a shortcut is set, because macOS cannot register modifiers alone and event monitors need the Accessibility permission. The hold must last 120 ms, and pressing any other key cancels it.
 - Releasing any key in the shortcut ends the recording. While recording, also poll `NSEvent.modifierFlags`, in case the key-up event is missed when a modifier is released first. The overlay has a Stop button as a backup.
@@ -125,6 +125,7 @@ The look, and the reasons for it, are in [design.md](design.md).
 |---|---|---|
 | `web_search` | "best biryani in Hyderabad" | Search in the default browser |
 | `site_search` | "YouTube pe Arijit ke gaane" | That site's results page |
+| `site_search` with `spotify` | "Spotify pe Kesariya chala do" | Plays the top result in the Spotify app |
 | `open_app` | "Slack kholo" | Launch or switch to the app |
 | `find_file` | "kal wala resume PDF kholo" | Open it, or list the matches |
 | `answer` | "recursion kya hota hai?" | Short answer, shown and spoken |
@@ -174,6 +175,89 @@ First run asks for a Sarvam API key, validates it, asks for microphone access, a
 | Realtime connection fails | Nothing. Send the full recording to the REST endpoint |
 
 Read realtime errors from `error.code`. Close code `1003` alone can mean a bad key, no credits or a rate limit. Do not retry a `429` with `seat_budget_exhausted_error`.
+
+### 3.7 Dictation
+
+Turns speech into text where the user is typing. Nothing is routed and nothing runs, so "open Slack" is typed as words.
+
+1. **Hold** the dictation shortcut, which is separate from the talk shortcut. The pill shows "Dictating" and live text, in its own colour.
+2. **Let go.** Vox waits for the final transcript, then corrects the user's own words as it does for commands.
+3. **Deliver** it:
+
+| When the text is ready | Result | Pill shows |
+|---|---|---|
+| A text input has focus | Pasted at the cursor, replacing any selection | "Pasted" |
+| Nothing to type into has focus | Copied to the clipboard | "Copied" |
+| Accessibility is not allowed | Copied. macOS asks for the permission the first time | "Copied" and how to allow pasting |
+| A password field has focus | Copied, never pasted | "Copied" |
+| Vox cannot tell whether an input has focus, as in Chromium and Electron apps | Pasted, and the text is left on the clipboard too | "Pasted" |
+
+- **Shortcut:** default right Option, changed in Settings with the same recorder as the talk shortcut, and can be turned off. It must differ from the talk shortcut, and neither may extend the other. `Control + Option + Space` beside right Option is allowed, because the left keys are free for it. The talk shortcut stays as the user set it, such as `fn`. If it clashes with right Option, dictation starts off.
+- All the rules in 3.1 for holding, `Esc`, a short hold and one recording at a time also apply here.
+- **Left and right:** macOS reports a held right Option as left Option when asked by key code. Vox reads the side from the event flags instead (`ModifierKey.held`).
+- **Text:** exactly what was said, in the language and script Sarvam returns. No translation or rewriting. Line breaks and punctuation are kept as they arrive.
+- **Pasting:** put the text on the clipboard, send Command V, then restore what was there before. Restore every type that was on the clipboard, not only text, and only if nothing else has changed it since. Mark the temporary text as transient, so clipboard managers skip it.
+- **Focus** is read when the text is ready, not at key down. The pill must never take the keyboard.
+- **History** records dictations as their own kind, with an action to copy the text again. It follows the existing "keep history" setting.
+- **Starting something new too soon:** a dictation that has been spoken is still typed first, and what follows waits for it.
+- **Secure input** can also be on outside password fields, such as Terminal's Secure Keyboard Entry. Dictation only copies there.
+- **Failure:** if transcription fails, the clipboard is not touched. If pasting fails, the text is copied.
+- **An agent's question** is still answered with the talk shortcut only. Dictation never sends a reply to an agent.
+- **Length:** same 30 second limit as commands for now.
+- **Target:** text appears within 300 ms of the final transcript, and no routing request is sent.
+
+### 3.8 Media controls
+
+"Pause", "resume", "next" and "previous" act on a player the user names, or on the one macOS says is current.
+
+| Command | Acts on |
+|---|---|
+| "pause", "gaana chala do" | The player macOS says is current |
+| "Spotify pause karo", "resume Spotify" | Spotify only |
+| "play my YouTube video", "YouTube pause karo" | The browser with the YouTube video, never Spotify |
+| "play Arijit Singh on YouTube" | Not a media command. It names something to find, so it is a search |
+
+- Found on 24 Dec: after a Spotify song, "Play my YouTube video" resumed Spotify, because the command went to whatever played last.
+- **macOS cannot target an app.** `MRMediaRemoteSendCommandToApp` ignores the app it is given, controls the current player and still reports success. So Vox first reads which app is current. If that is the named player, the normal command is sent. If not, Vox presses the player's own button, which needs the Accessibility permission.
+- **Spotify**, when not current, is controlled through its Playback menu.
+- **YouTube** can be open in any browser. Vox checks each open one, the default first, and presses the page's own button. If the video is in another tab, Vox switches to it, and goes back after a pause. Chromium browsers take about 2 s the first time.
+- **Known limit:** if a browser is current, "YouTube pause karo" controls whatever it is playing, even another site.
+- If the named player has nothing to resume, say so ("No YouTube video to resume"). Never control another player instead.
+- **"Pause" with no name** may pause whatever is playing. It must never start anything.
+- Naming a player must not slow down or change commands that name none.
+
+### 3.9 How dictation and media connect
+
+The agreed interfaces between the parts, so each can be built and tested on its own.
+
+```swift
+// VoxCore/Action.swift
+public enum MediaPlayer: String, Sendable, CaseIterable { case spotify, youtube }
+case media(MediaCommand, on: MediaPlayer?)      // nil: whatever macOS says is current
+
+// VoxApp/MediaControl.swift
+enum MediaOutcome: Equatable, Sendable { case done, nothingToControl, failed }
+static func run(_ command: MediaCommand, on player: MediaPlayer?) async -> MediaOutcome
+
+// VoxApp/TextInserter.swift: the only code that touches the clipboard or sends keys for dictation
+enum TextInserter {
+    enum Outcome: Equatable, Sendable { case pasted, copied, copiedNeedsPermission }
+    static func insert(_ text: String) async -> Outcome
+}
+
+// VoxApp/Shortcuts.swift: one trigger per purpose, both alive at once
+enum HoldPurpose { case command, dictation }
+```
+
+| Part | Owns | Uses |
+|---|---|---|
+| Media | `Action`, `MediaPlayer`, `Router`, `MediaControl`, the `.media` cases in `CommandController` | |
+| Inserting text | `TextInserter` | |
+| Dictation | Shortcuts, Settings, pill, History, the dictation path in `CommandController` | `TextInserter.insert`, the existing `Transcriber`, `Recorder` and `WordBook` |
+
+- `CommandController` still runs one recording at a time. The purpose is fixed at key down. A second shortcut pressed during a recording is ignored.
+- Dictation never creates a `Router` or a `GuessingRouter`.
+- `Accessibility` permission is shared with Spotify playback. macOS is asked once per launch at most, whichever needs it first.
 
 ## 4. Architecture
 
@@ -279,6 +363,14 @@ Every command goes to `sarvam-105b-conversations`. There are no phrase rules on 
   - **Known problem:** a sum after opening an app is still sometimes dropped without saying so, such as "Terminal khol aur bata 15 times 12 kitna hota hai".
 - **Media:** `control_media` pauses, resumes or skips whatever is playing in any app or browser tab. "Kesariya chala do" names a song, so it searches YouTube instead. The request needs an example of each, or the model mixes up resuming, skipping and finding a song. With them, 39 commands were right in each of four answer languages (24 Dec).
   - It uses the private `MRMediaRemoteSendCommand`, because the public ways need the Accessibility permission. A macOS update could remove it, and the App Store does not allow it. macOS does not say whether anything was playing, so Vox shows "Paused" either way.
+- **Spotify:** "Spotify pe Kesariya chala do" plays the top search result in the Spotify app. Songs that do not mention Spotify still go to YouTube.
+  - Vox opens `spotify:search:…`, waits for the results, presses play on the first one through the Accessibility API, then goes back to the app the user was in. In the installed app the whole command took 1.1 to 1.5 s with Spotify open, 2.4 s when it had to start, and 3.4 s for the first song after Spotify was opened by hand. All four songs tried played correctly (24 Dec). Nonsense still plays whatever Spotify lists first.
+  - Spotify hides its page from other apps until one sets `AXEnhancedUserInterface` on it. The call returns an error, but works.
+  - It needs the Accessibility permission, asked for the first time a song is played. Without it, or if Spotify changes its page, the search still opens for the user to press play.
+  - Spotify's Web API is not used: its policy bans controlling Spotify by voice, and a personal app is limited to six users. Spotify's user guidelines also restrict automated access, so this is a grey area.
+  - The model is offered Spotify only when the command says its name, in any script. Offered always, it also chose Spotify for songs that named no app.
+- **Field order:** the request always lists its fields in the same order (`JSON.swift`). Swift dictionaries change order at each launch, and the order affects the model's answers.
+- **Named songs:** the model sometimes resumed the last song for "Kesariya chala do". Saying "when the user names no song" in the description of `control_media` cut this from 11 of 160 commands to 2 of 200, both with Tamil answers (24 Dec). Changing the order of the examples, or adding another, made it worse.
 - **Incomplete replies:** Sarvam sometimes returns a tool call without its arguments. Ask once more before giving up.
 - A plain text reply is invalid and is never shown or spoken. In testing, the LLM replied "I've saved a reminder" without calling the tool.
 - The prompt must say: always call a tool; most commands need exactly one; call one for each separate thing the user asks for, in order; "and" inside one search or question does not split it; never say something is done, saved or opened; anything live is `web_search`, even if details are missing; never ask a follow-up question.

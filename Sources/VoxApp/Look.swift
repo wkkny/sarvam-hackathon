@@ -98,6 +98,7 @@ extension HistoryItem.Kind {
         case .later: "bookmark"
         case .word: "character.book.closed"
         case .media: "playpause.fill"
+        case .dictation: "character.cursor.ibeam"
         case .agent: "terminal"
         case .unknown: "questionmark.circle"
         }
@@ -110,6 +111,7 @@ extension HistoryItem.Kind {
         case .web: Color(nsColor: .init(hex: 0x3FC9C0))
         case .answer: Color(nsColor: .init(hex: 0xFFC247))
         case .later, .word: Color(nsColor: .init(hex: 0xB79BFF))
+        case .dictation: Color(nsColor: .init(hex: 0xF08AE4))
         case .agent: Color(nsColor: .init(hex: 0xFF9457))
         case .unknown: .white
         }

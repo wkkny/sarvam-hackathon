@@ -10,7 +10,8 @@ private func reply(_ name: String, _ arguments: String) throws -> Data {
 @Test func parsesToolCalls() throws {
     #expect(try Router.parse(reply("site_search", #"{ "site": "youtube", "query": "Arijit ke gaane" }"#)).actions == [.siteSearch(.youtube, query: "Arijit ke gaane")])
     #expect(try Router.parse(reply("find_file", #"{"query":"resume","type":"pdf","modified":"yesterday"}"#)).actions == [.findFile(query: "resume", type: "pdf", modified: "yesterday")])
-    #expect(try Router.parse(reply("control_media", #"{"command":"pause"}"#)).actions == [.media(.pause)])
+    #expect(try Router.parse(reply("site_search", #"{"site":"spotify","query":"Kesariya"}"#)).actions == [.playOnSpotify(query: "Kesariya")])
+    #expect(try Router.parse(reply("control_media", #"{"command":"pause"}"#)).actions == [.media(.pause, on: nil)])
     #expect(throws: VoxError.invalidReply) { try Router.parse(reply("control_media", #"{"command":"explode"}"#)) }
     #expect(try Router.parse(reply("start_focus", #"{"goal":"assignment","minutes":25}"#)).actions == [.startFocus(goal: "assignment", minutes: 25)])
 }
@@ -48,6 +49,52 @@ func rejectsBadToolCalls(name: String, arguments: String) throws {
         #expect(SearchURL.site(site, "https://evil.example/#a").scheme == "https")
         #expect(SearchURL.site(site, "https://evil.example/").host() != "evil.example")
     }
+}
+
+@Test func noticesSpotifyInEveryScript() {
+    for text in ["play it on Spotify", "स्पॉटिफाई पे चलाओ", "স্পটিফাইতে চালাও", "સ્પોટિફાઈ પર", "ಸ್ಪಾಟಿಫೈ ನಲ್ಲಿ", "സ്പോട്ടിഫൈയിൽ", "ସ୍ପଟିଫାଇ ରେ", "ਸਪੌਟੀਫਾਈ ਤੇ", "ஸ்பாட்டிஃபையில்", "స్పాటిఫైలో"] {
+        #expect(Router.mentionsSpotify(text), "\(text)")
+    }
+    for text in ["Kesariya chala do", "play Shape of You", "despacito", "केसरिया चला दो"] { #expect(!Router.mentionsSpotify(text), "\(text)") }
+}
+
+@Test func noticesYouTubeInEveryScript() {
+    for text in ["play my YouTube video", "you tube pause karo", "यूट्यूब रोको", "ইউটিউব বন্ধ করো", "યુટ્યુબ", "ಯೂಟ್ಯೂಬ್", "യൂട്യൂബ്", "ୟୁଟ୍ୟୁବ", "ਯੂਟਿਊਬ", "யூடியூப் வீடியோ", "యూట్యూబ్‌లో"] {
+        #expect(Router.mentionsYouTube(text), "\(text)")
+    }
+    for text in ["pause", "gaana chala do", "radio tune up karo", "Your tab band karo", "Kesariya chala do"] { #expect(!Router.mentionsYouTube(text), "\(text)") }
+}
+
+@Test(arguments: [
+    ("gaana chala do", [Action.media(.resume, on: nil)], [Action.media(.resume, on: nil)]),
+    ("play my YouTube video", [.media(.resume, on: nil)], [.media(.resume, on: .youtube)]),
+    ("YouTube pause karo aur Spotify pe Kesariya chala do", [.media(.pause, on: nil), .playOnSpotify(query: "Kesariya")], [.media(.pause, on: .youtube), .playOnSpotify(query: "Kesariya")]),
+    ("Spotify pause karo aur YouTube pe Kesariya chala do", [.media(.pause, on: nil), .siteSearch(.youtube, query: "Kesariya")], [.media(.pause, on: .spotify), .siteSearch(.youtube, query: "Kesariya")]),
+    ("Spotify pause karo aur Spotify pe Kesariya chala do", [.media(.pause, on: nil), .playOnSpotify(query: "Kesariya")], [.media(.pause, on: .spotify), .playOnSpotify(query: "Kesariya")]),
+    ("YouTube pe Kesariya chala do aur music pause karo", [.siteSearch(.youtube, query: "Kesariya"), .media(.pause, on: nil)], [.siteSearch(.youtube, query: "Kesariya"), .media(.pause, on: nil)]),
+    ("Spotify pause karo aur YouTube chala do", [.media(.pause, on: nil), .media(.resume, on: nil)], [.media(.pause, on: .spotify), .media(.resume, on: .youtube)]),
+    ("pause karo aur YouTube chala do", [.media(.pause, on: nil), .media(.resume, on: nil)], [.media(.pause, on: nil), .media(.resume, on: .youtube)]),
+    ("pause the video that is on YouTube and play", [.media(.pause, on: nil), .media(.resume, on: nil)], [.media(.pause, on: .youtube), .media(.resume, on: .youtube)]),
+    ("गाना रोको और यूट्यूब चला दो", [.media(.pause, on: nil), .media(.resume, on: nil)], [.media(.pause, on: nil), .media(.resume, on: .youtube)]),
+    ("Spotify pause karo aur agla gaana", [.media(.pause, on: nil), .media(.next, on: nil)], [.media(.pause, on: .spotify), .media(.next, on: .spotify)]),
+    ("open Spotify and pause YouTube", [.openApp(name: "Spotify"), .media(.pause, on: nil)], [.openApp(name: "Spotify"), .media(.pause, on: .youtube)]),
+    ("Spotify kholo aur gaana chala do", [.openApp(name: "Spotify"), .media(.resume, on: nil)], [.openApp(name: "Spotify"), .media(.resume, on: .spotify)]),
+    ("pause karo aur batao YouTube kya hai", [.media(.pause, on: nil), .answer(text: "YouTube ek site hai", language: nil)], [.media(.pause, on: nil), .answer(text: "YouTube ek site hai", language: nil)]),
+])
+func namesThePlayerEachCommandMeans(command: String, actions: [Action], expected: [Action]) {
+    #expect(MediaPlayer.assign(to: actions, in: command) == expected)
+}
+
+@Test func theSameCommandForTwoPlayersIsNotARepeat() throws {
+    let call = ["function": ["name": "control_media", "arguments": #"{"command":"pause"}"#]]
+    let data = try JSONSerialization.data(withJSONObject: ["choices": [["message": ["tool_calls": [call, call]]]]])
+    #expect(try Router.parse(data, for: "Spotify aur YouTube dono pause karo").actions == [.media(.pause, on: .spotify), .media(.pause, on: .youtube)])
+    #expect(try Router.parse(data, for: "pause karo").actions == [.media(.pause, on: nil)])
+}
+
+@Test func spotifySearchStaysASearch() {
+    #expect(SearchURL.spotify("Tum Hi Ho").absoluteString == "spotify:search:Tum%20Hi%20Ho")
+    #expect(SearchURL.spotify("a:b/?#&").absoluteString == "spotify:search:a%3Ab%2F%3F%23%26")
 }
 
 @Test func matchesApps() {
@@ -122,6 +169,41 @@ private func events(_ target: Set<ModifierKey>, _ steps: [(Set<ModifierKey>, UIn
     #expect(!ModifierKey.canHold([]))
 }
 
+@Test func twoHoldsWorkSideBySide() {
+    let fn: Set<ModifierKey> = [.fn], option: Set<ModifierKey> = [.rightOption], both = fn.union(option)
+    // Whichever is held first goes on, and the second does nothing, even once the first is released.
+    for (first, second) in [(fn, option), (option, fn)] {
+        let steps: [(Set<ModifierKey>, UInt32, Double)] = [(first, 0, 0), (first, 0, 0.2), (both, 0, 0.5), (both, 0, 1), (second, 0, 1.1), (second, 0, 2), ([], 0, 2.1), (second, 0, 3), (second, 0, 3.2)]
+        #expect(events(first, steps) == [.down, .up])
+        #expect(events(second, steps) == [.down])
+    }
+    // Both at once is neither.
+    #expect(events(fn, [(both, 0, 0), (both, 0, 1)]).isEmpty && events(option, [(both, 0, 0), (both, 0, 1)]).isEmpty)
+    // Typing a symbol with right Option, let go before the next check.
+    #expect(events(option, [(option, 0, 0), (option, 0, 0.2), ([], 1, 0.22)]) == [.down, .interrupted])
+}
+
+@Test func refusesShortcutsThatOverlap() {
+    let space = 49, fn = ShortcutKeys([.fn]), rightOption = ShortcutKeys([.rightOption])
+    let clashing: [(ShortcutKeys, ShortcutKeys)] = [
+        (fn, fn), (fn, ShortcutKeys([.fn, .control])), (fn, ShortcutKeys([.fn], key: space)), (fn, ShortcutKeys([.fn, .control], key: space)),
+        (rightOption, ShortcutKeys([.option], key: space)), (ShortcutKeys([.control, .option]), ShortcutKeys([.control, .option, .shift], key: space)),
+        (ShortcutKeys([.control], key: space), ShortcutKeys([.control], key: space)), (ShortcutKeys([.control], key: space), ShortcutKeys([.fn, .control], key: space)),
+    ]
+    let fitting: [(ShortcutKeys, ShortcutKeys)] = [
+        (fn, rightOption), (rightOption, ShortcutKeys([.control, .option], key: space)), (rightOption, ShortcutKeys([.option, .shift])),
+        (rightOption, ShortcutKeys([.fn], key: space)), (ShortcutKeys([.control], key: space), ShortcutKeys([.control, .option], key: space)),
+        (ShortcutKeys([.control], key: space), ShortcutKeys([.control], key: 36)),
+    ]
+    for (a, b) in clashing { #expect(a.clashes(with: b) && b.clashes(with: a), "\(a) \(b)") }
+    for (a, b) in fitting { #expect(!a.clashes(with: b) && !b.clashes(with: a), "\(a) \(b)") }
+}
+
+@Test func correctingWordsKeepsLinesAndPunctuation() {
+    let book = WordBook([Word("Blaxel")!, Word("C#")!])
+    #expect(book.correct("Hi,\n\n\"Blacksal\" is up.\nUse C#. (blaxel)") == "Hi,\n\n\"Blaxel\" is up.\nUse C#. (Blaxel)")
+}
+
 @Test func suggestsNamesTheUserRepeats() {
     let commands = ["Open Blaxel docs", "Search Blaxel pricing.", "YouTube pe Arijit ke gaane", "YouTube pe Arijit live", "Kal Priya ko call karo", "Search Blaxel pricing"]
     #expect(WordSuggestions.find(in: commands, known: ["YouTube"]) == ["Arijit", "Blaxel"])
@@ -164,7 +246,7 @@ func leavesOtherCommandsAlone(command: String) {
 
 @Test func answersUseTheChosenLanguage() throws {
     func instruction(_ language: AnswerLanguage) throws -> String {
-        let data = try JSONSerialization.data(withJSONObject: Router.tools(answersIn: language))
+        let data = JSON.array(Router.tools(answersIn: language)).data
         return String(decoding: data, as: UTF8.self)
     }
     #expect(try instruction(.spoken).contains("in the user's language"))
@@ -351,4 +433,21 @@ func leavesOtherCommandsAlone(command: String) {
     #expect(Voice.language(of: "Hello", stated: nil) == nil)
     // Every answer language has a voice.
     for language in AnswerLanguage.allCases where language != .spoken { #expect(Voice(for: "Vox", language: language.tag) != nil, "\(language)") }
+}
+
+@Test func jsonKeepsItsOrderAndIsValid() throws {
+    let json: JSON = ["z": "a \"quote\"\n/ हिंदी", "a": 400, "m": [true, nil, 0], "b": [:]]
+    #expect(json.text.hasPrefix("{\"z\":"))
+    let read = try #require(JSONSerialization.jsonObject(with: json.data) as? [String: Any])
+    #expect(read["z"] as? String == "a \"quote\"\n/ हिंदी" && read["a"] as? Int == 400)
+}
+
+@Test func tellsLeftAndRightModifiersApart() {
+    // Read from a MacBook's keyboard.
+    #expect(ModifierKey.held(flags: 0x80140, fn: false) == [.rightOption])
+    #expect(ModifierKey.held(flags: 0x100108, fn: false) == [.command])
+    #expect(ModifierKey.held(flags: 0x80120, fn: false) == [.option])
+    #expect(ModifierKey.held(flags: 0x180150, fn: true) == [.fn, .rightOption, .rightCommand])
+    #expect(ModifierKey.held(flags: 0x80000, fn: false) == [.option])
+    #expect(ModifierKey.held(flags: 0x100, fn: false).isEmpty)
 }

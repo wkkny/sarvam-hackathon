@@ -4,12 +4,17 @@ import KeyboardShortcuts
 import SwiftUI
 import VoxCore
 
-/// Walks the user through choosing a talk shortcut: hold the keys, let go, then try them.
+/// Walks the user through choosing a shortcut: hold the keys, let go, then try them.
 @Observable
 final class ShortcutSetup {
     enum Step: Equatable { case idle, recording, trying, worked }
 
+    let purpose: HoldPurpose
+    /// The setup for the other shortcut. Only one can be changed at a time.
+    @ObservationIgnored weak var other: ShortcutSetup?
     private(set) var step = Step.idle
+    /// Only dictation can be off.
+    private(set) var isOn: Bool
     private(set) var shortcut: TalkShortcut
     /// Keys held right now, shown live.
     private(set) var held: [String] = []
@@ -25,12 +30,23 @@ final class ShortcutSetup {
     @ObservationIgnored private var received: Set<UInt16> = []
     @ObservationIgnored private var isTaken = false
 
-    init(trigger: TalkTrigger) {
+    init(trigger: TalkTrigger, for purpose: HoldPurpose) {
         self.trigger = trigger
-        shortcut = trigger.shortcut
+        self.purpose = purpose
+        shortcut = .saved(for: purpose)
+        isOn = trigger.shortcut(for: purpose) != nil
+    }
+
+    func turn(on: Bool) {
+        cancel()
+        // Its old shortcut may be in use for talking by now.
+        if on, clash(with: shortcut) != nil { return record() }
+        trigger.set(on ? shortcut : nil, for: purpose)
+        isOn = on
     }
 
     func record() {
+        other?.cancel()
         trigger.pause()
         clearKeys()
         problem = nil
@@ -52,7 +68,8 @@ final class ShortcutSetup {
         step = .idle
     }
 
-    func restoreDefault() { choose(.standard) }
+    var canRestoreDefault: Bool { shortcut != purpose.standard && clash(with: purpose.standard) == nil }
+    func restoreDefault() { choose(purpose.standard) }
 
     /// The trigger fired. True if this was a test press, so no command should start.
     func handleTestPress() -> Bool {
@@ -99,7 +116,7 @@ final class ShortcutSetup {
         let candidate: TalkShortcut
         if let combination { candidate = combination } else if !most.isEmpty { candidate = .modifiers(most) } else { return }
         clearKeys()
-        if let problem = Self.problem(with: candidate) {
+        if let problem = Self.problem(with: candidate) ?? clash(with: candidate) {
             self.problem = problem
             return
         }
@@ -110,7 +127,8 @@ final class ShortcutSetup {
         stopMonitor()
         problem = nil
         self.shortcut = shortcut
-        trigger.set(shortcut)
+        trigger.set(shortcut, for: purpose)
+        isOn = true
         step = .trying
     }
 
@@ -171,6 +189,11 @@ final class ShortcutSetup {
         clearKeys()
     }
 
+    private func clash(with shortcut: TalkShortcut) -> String? {
+        guard let used = trigger.shortcut(for: purpose.other), used.clashes(with: shortcut) else { return nil }
+        return purpose == .command ? L("You already hold %@ to dictate. Try another.", used.description) : L("You already hold %@ to talk. Try another.", used.description)
+    }
+
     static func problem(with shortcut: TalkShortcut) -> String? {
         let name = shortcut.description
         switch shortcut {
@@ -205,16 +228,30 @@ final class ShortcutSetup {
     }
 }
 
+/// How to stop macOS from also reacting to fn. Vox never changes that setting itself.
+struct FnNotice: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(L("macOS also uses fn. Set “Press 🌐 key to” to “Do Nothing”.")).role(.small).foregroundStyle(Color.quiet)
+                .fixedSize(horizontal: false, vertical: true)
+            Button(L("Keyboard settings"), action: FnKey.openSettings).buttonStyle(.secondary)
+        }
+    }
+}
+
 struct ShortcutSetupView: View {
     let setup: ShortcutSetup
 
     var body: some View {
-        ControlRow(name: L("Shortcut")) {
-            if setup.step == .idle { Keycaps(labels: setup.shortcut.keycaps, isActive: false).padding(.trailing, 4) }
+        ControlRow(name: setup.purpose == .command ? L("Talk shortcut") : L("Dictation"), detail: setup.purpose == .command ? nil : L("Types what you say.")) {
+            if setup.step == .idle, setup.isOn { Keycaps(labels: setup.shortcut.keycaps, isActive: false).padding(.trailing, 4) }
             switch setup.step {
-            case .idle, .trying: Button(L("Change")) { setup.record() }.buttonStyle(.secondary)
+            case .idle, .trying: if setup.isOn { Button(L("Change")) { setup.record() }.buttonStyle(.secondary) }
             case .recording: Button(L("Cancel")) { setup.cancel() }.buttonStyle(.secondary)
             case .worked: Button(L("Done")) { setup.cancel() }.buttonStyle(.primary).keyboardShortcut(.defaultAction)
+            }
+            if setup.purpose == .dictation, setup.step == .idle {
+                Toggle(L("Dictation"), isOn: Binding(get: { setup.isOn }, set: { setup.turn(on: $0) })).labelsHidden().toggleStyle(VoxSwitch()).padding(.leading, 4)
             }
         } below: {
             if setup.step != .idle {
@@ -223,8 +260,8 @@ struct ShortcutSetupView: View {
                         Text(title).role(.label)
                         Text(detail).role(.small).foregroundStyle(setup.problem == nil ? Color.quiet : .danger).lineSpacing(3)
                             .fixedSize(horizontal: false, vertical: true)
-                        if setup.step == .recording, setup.shortcut != .standard {
-                            Button(L("Use %@ instead", TalkShortcut.standard.description)) { setup.restoreDefault() }.buttonStyle(.quiet)
+                        if setup.step == .recording, setup.canRestoreDefault {
+                            Button(L("Use %@ instead", setup.purpose.standard.description)) { setup.restoreDefault() }.buttonStyle(.quiet)
                         }
                     }
                     Spacer(minLength: 0)

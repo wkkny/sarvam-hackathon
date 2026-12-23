@@ -41,7 +41,12 @@ public struct WordBook: Sendable {
     public func expand(_ transcript: String) -> String { replace(in: transcript) { $0.shortFor ?? $0.text } }
 
     private func replace(in transcript: String, with replacement: (Word) -> String) -> String {
-        var tokens = transcript.split(separator: " ").map(String.init)
+        // Line by line, so line breaks stay.
+        transcript.split(separator: "\n", omittingEmptySubsequences: false).map { replace(inLine: $0, with: replacement) }.joined(separator: "\n")
+    }
+
+    private func replace(inLine line: Substring, with replacement: (Word) -> String) -> String {
+        var tokens = line.split(separator: " ").map(String.init)
         var start = 0
         while start < tokens.count {
             // A misheard name is often split into one more word than it has.
@@ -49,8 +54,11 @@ public struct WordBook: Sendable {
             for length in stride(from: longest, to: 0, by: -1) {
                 let window = tokens[start..<(start + length)].joined(separator: " ")
                 guard let entry = entries.first(where: { matches($0, window, tokens: length) }) else { continue }
-                let ending = window.reversed().prefix { $0.isPunctuation }.reversed()
-                tokens.replaceSubrange(start..<(start + length), with: [replacement(entry.word) + String(ending)])
+                let text = replacement(entry.word)
+                // Already right, and a word such as "C#" ends in punctuation of its own.
+                if window.contains(text) { break }
+                let opening = window.prefix { $0.isPunctuation }, ending = window.reversed().prefix { $0.isPunctuation }.reversed()
+                tokens.replaceSubrange(start..<(start + length), with: [opening + text + String(ending)])
                 break
             }
             start += 1
