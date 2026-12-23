@@ -14,14 +14,16 @@ public struct FileMatch: Codable, Equatable, Sendable {
 
     private static let images: Set<String> = ["jpg", "jpeg", "png", "heic", "heif", "gif", "webp", "tif", "tiff", "bmp", "avif"]
     private static let video: Set<String> = ["mov", "mp4", "m4v", "avi", "mkv", "webm", "mpeg"]
-    private static let audio: Set<String> = ["mp3", "wav", "m4a", "aac", "flac", "aiff", "ogg"]
+    static let audio: Set<String> = ["mp3", "wav", "m4a", "aac", "flac", "aiff", "ogg"]
     private static let documents: Set<String> = ["pdf", "txt", "rtf", "md", "csv", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "pages", "numbers", "key", "odt", "ods", "odp"]
+
+    var isOpenable: Bool { [Self.documents, Self.images, Self.audio, Self.video].contains { $0.contains(type) } }
 
     static func types(_ type: String) -> Set<String> {
         switch type {
         case "photo", "picture", "image", "images", "photos", "screenshot": images
         case "video", "movie": video
-        case "audio", "music": audio
+        case "audio", "music", "song", "recording", "recordings": audio
         case "word", "worddocument", "microsoftword": ["doc", "docx"]
         case "presentation", "powerpoint", "slides": ["ppt", "pptx", "key", "odp"]
         case "spreadsheet", "excel": ["xls", "xlsx", "numbers", "csv", "ods"]
@@ -72,6 +74,8 @@ public struct FileSearch: Sendable {
     private let screenshot: Bool
     public let terms: String
 
+    private static let fillers: Set<String> = ["my", "the", "file", "files", "document", "wala", "vala", "wali", "vali", "mera", "meri", "mere", "ka", "ki", "open", "kholo", "phaila", "faila"]
+
     private static func tokens(_ text: String) -> [String] {
         let latin = text.unicodeScalars.allSatisfy { $0.isASCII } ? text : text.applyingTransform(.toLatin, reverse: false) ?? text
         return latin.folding(options: [.diacriticInsensitive, .caseInsensitive], locale: Locale(identifier: "en_US_POSIX"))
@@ -84,12 +88,18 @@ public struct FileSearch: Sendable {
         let key = type.map(AppIndex.normalize) ?? (Self.tokens(query).contains("screenshot") ? "screenshot" : "")
         types = FileMatch.types(key)
         screenshot = key == "screenshot"
-        let fillers: Set<String> = ["my", "the", "file", "files", "document", "wala", "vala", "wali", "vali", "mera", "meri", "mere", "ka", "ki", "open", "kholo", "phaila", "faila"]
-        let tokens = Self.tokens(query).filter { !fillers.contains($0) && (key.isEmpty || $0 != key) }
+                let tokens = Self.tokens(query).filter { !Self.fillers.contains($0) && (key.isEmpty || $0 != key) }
         words = tokens
         sounds = tokens.map { WordBook.sound($0).replacingOccurrences(of: "jy", with: "s") }
         let date = modified == "yesterday" ? calendar.date(byAdding: .day, value: -1, to: now) : now
         day = ["today", "yesterday"].contains(modified) ? date.flatMap { calendar.dateInterval(of: .day, for: $0) } : nil
+    }
+
+    /// True if the command says no more than this search already looks for. Then the backup model would not know better.
+    func covers(_ command: String) -> Bool {
+        let everyday: Set<String> = ["khol", "do", "de", "dena", "na", "dikhao", "dikha", "show", "me", "a", "please", "kal", "kala", "aaj", "aja", "yesterday", "yesterdays", "today", "todays", "s"]
+        let searched = Set(words).union(Self.tokens(terms))
+        return Self.tokens(command).allSatisfy { searched.contains($0) || Self.fillers.contains($0) || everyday.contains($0) }
     }
 
     func score(_ file: FileMatch) -> Int? {
@@ -119,12 +129,16 @@ public struct FileSearch: Sendable {
 
     func ranked(_ files: [FileMatch]) -> [FileMatch] {
         let scored: [(score: Int, file: FileMatch)] = files.compactMap { file in score(file).map { ($0, file) } }
-        return scored.sorted { ($0.score, $0.file.modified) > ($1.score, $1.file.modified) }.map(\.file)
+        let sorted = scored.sorted { ($0.score, $0.file.modified) > ($1.score, $1.file.modified) }.map(\.file)
+        // A recording is rarely what someone means by "resume", so it only counts when asked for, or when nothing else matches.
+        guard types.isEmpty, words.allSatisfy({ FileMatch.types($0).isDisjoint(with: FileMatch.audio) }) else { return sorted }
+        let others = sorted.filter { !FileMatch.audio.contains($0.type) }
+        return others.isEmpty ? sorted : others
     }
 }
 
 extension FileSearch {
-    public func run(limit: Int = 5, roots: [URL]? = nil) async -> Result {
+    public func run(limit: Int = 5, roots: [URL]? = nil, only include: @escaping @Sendable (FileMatch) -> Bool = { _ in true }) async -> Result {
         await Task.detached(priority: .userInitiated) {
             let folders = roots ?? [FileManager.SearchPathDirectory.desktopDirectory, .documentDirectory, .downloadsDirectory]
                 .flatMap { FileManager.default.urls(for: $0, in: .userDomainMask) }
@@ -138,14 +152,14 @@ extension FileSearch {
                 return true
             }
             guard !scopes.isEmpty else { return Result(files: [], finished: false, denied: denied) }
-            return gather(scopes, limit: limit, denied: denied)
+            return gather(scopes, limit: limit, denied: denied, only: include)
         }.value
     }
 
     /// Reads the folders directly. For a few hundred files that takes about 5 ms, against 150 ms or more
     /// through Spotlight, and it finds files saved a moment ago. Goes level by level, so if time runs out,
     /// only the most deeply buried files are missing.
-    private func gather(_ scopes: [URL], limit: Int, denied: Bool) -> Result {
+    private func gather(_ scopes: [URL], limit: Int, denied: Bool, only include: (FileMatch) -> Bool) -> Result {
         let deadline = ContinuousClock.now + .seconds(1.5)
         let keys: Set<URLResourceKey> = [.contentModificationDateKey, .isDirectoryKey, .isPackageKey]
         var folders = scopes, next = 0, found: [FileMatch] = []
@@ -163,6 +177,6 @@ extension FileSearch {
             }
             next += 1
         }
-        return Result(files: Array(ranked(found).prefix(limit)), finished: next == folders.count && !denied, denied: denied)
+        return Result(files: Array(ranked(found.filter(include)).prefix(limit)), finished: next == folders.count && !denied, denied: denied)
     }
 }

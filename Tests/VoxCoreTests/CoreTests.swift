@@ -551,3 +551,35 @@ func leavesOtherCommandsAlone(command: String) {
     #expect(FileSearch("budget spreadsheet").ranked(files).map(\.name) == ["budget.xlsx"])
     #expect(FileSearch("screenshot").ranked(files).map(\.name) == ["Screenshot 2026-12-24.png"])
 }
+
+@Test func recordingsOnlyShowWhenAskedFor() {
+    func file(_ name: String) -> FileMatch { .init(path: "/tmp/\(name)", type: (name as NSString).pathExtension, modified: Date()) }
+    let files = ["resume.pdf", "open resume.m4a", "lecture.m4a"].map(file)
+    #expect(FileSearch("resume").ranked(files).map(\.name) == ["resume.pdf"])
+    #expect(FileSearch("resume recording").ranked(files).map(\.name) == ["open resume.m4a"])
+    #expect(FileSearch("resume", type: "audio").ranked(files).map(\.name) == ["open resume.m4a"])
+    #expect(FileSearch("lecture").ranked(files).map(\.name) == ["lecture.m4a"])
+}
+
+@Test func readsTheBackupModelsReplies() throws {
+    #expect(try BackupModel.plan(from: "```json\n{\"calls\":[{\"name\":\"open_app\",\"arguments\":{\"name\":\"Slack\"}}]}\n```", for: "Slack holder").actions == [.openApp(name: "Slack")])
+    for wrong in ["", "Sure!", "{\"calls\":[]}", "{\"calls\":[{\"name\":\"run_shell\",\"arguments\":{\"command\":\"ls\"}}]}"] {
+        #expect(throws: VoxError.invalidReply) { try BackupModel.plan(from: wrong, for: "x") }
+    }
+    let files = ["a.pdf", "b.pdf"].map { FileMatch(path: "/tmp/\($0)", type: "pdf", modified: Date()) }
+    // Only files Vox found can be chosen.
+    #expect(try BackupModel.chosen(from: files, reply: #"{"files":[2,2,9,0,-1,1]}"#).map(\.name) == ["b.pdf", "a.pdf"])
+    #expect(throws: VoxError.invalidReply) { try BackupModel.chosen(from: files, reply: "b.pdf") }
+}
+
+@Test func plainFileCommandsSkipTheBackupModel() {
+    #expect(FileSearch("resume", type: "pdf", modified: "yesterday").covers("Kal wala resume PDF kholo."))
+    #expect(FileSearch("resume", type: "pdf").covers("कल वाला resume PDF खोलो।"))
+    #expect(!FileSearch("resume").covers("Google ke liye banaya hua resume kholo"))
+}
+
+@Test func picksTheFastModel() {
+    #expect(CodingAgent.codex.fastest(of: ["gpt-6.3-astra", "gpt-6-luna"]) == "gpt-6-luna")
+    #expect(CodingAgent.openCode.fastest(of: ["x/big"]) == "x/big")
+    #expect(CodingAgent.claude.fastest(of: []) == nil)
+}

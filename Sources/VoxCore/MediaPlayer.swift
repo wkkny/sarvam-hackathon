@@ -94,12 +94,14 @@ private extension Action {
         case .siteSearch(_, let query), .webSearch(let query): text = query
         case .answer(let answer, _): text = answer
         case .saveForLater(let item): text = item
-        case .findFile(let query, _, _): text = query
+        case .findFile(let query, _, _), .lookUp(let query): text = query
+        case .work(let request): text = request.task
+        case .askUser(let question): text = question
         case .startFocus(let goal, _): text = goal ?? ""
         case .rememberWord(let word): text = word.text
         // Opening YouTube says nothing about what is playing now. Opening Spotify does, and is handled above.
         case .openApp(let name): return player == .youtube && !player.mentions(in: name).isEmpty
-        case .media: return false
+        case .media, .controlTask: return false
         }
         return !player.mentions(in: text).isEmpty
     }

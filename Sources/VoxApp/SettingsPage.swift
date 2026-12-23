@@ -20,6 +20,7 @@ struct SettingsPage: View {
                    warning: (L("Delete your ElevenLabs key?"), L("Vox goes back to Sarvam for speech. The key itself stays active in your ElevenLabs account.")),
                    refusal: L("ElevenLabs didn't accept this key"), check: { try await ElevenLabsClient(key: $0).validateKey() }, onChange: model.onKeyChange)
             if model.hasElevenLabsKey { SpeechServiceRows() }
+            BackupAgentRows()
             ShortcutSetupView(setup: model.setup)
             ShortcutSetupView(setup: model.dictation)
             if model.warnsAboutFn { FnNotice() }

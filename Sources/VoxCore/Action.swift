@@ -44,6 +44,13 @@ public enum Action: Equatable, Sendable {
     case rememberWord(Word)
     case media(MediaCommand, on: MediaPlayer?)
     case answer(text: String, language: String?)
+    /// A live fact from the internet, said without opening anything.
+    case lookUp(query: String)
+    case work(WorkRequest)
+    /// Nil means the latest task.
+    case controlTask(TaskCommand, CodingAgent?)
+    /// A wrong guess would matter, so ask first.
+    case askUser(question: String)
 
     /// The model picks it like a site, which it already does well.
     static let spotify = "spotify"

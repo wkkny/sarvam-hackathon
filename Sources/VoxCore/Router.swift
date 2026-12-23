@@ -119,7 +119,11 @@ public struct Router: Sendable {
             let choices: [Choice]
         }
         let calls = (try? JSONDecoder().decode(Reply.self, from: data))?.choices.first?.message.tool_calls ?? []
-        let understood = calls.compactMap { Action(tool: $0.function.name, arguments: Data($0.function.arguments.utf8)) }
+        return try plan(calls.map { ($0.function.name, Data($0.function.arguments.utf8)) }, for: command)
+    }
+
+    static func plan(_ calls: [(tool: String, arguments: Data)], for command: String) throws -> Plan {
+        let understood = calls.compactMap { Action(tool: $0.tool, arguments: $0.arguments) }
         var actions: [Action] = [], missed = calls.count - understood.count
         // Players first: "Spotify pause karo aur YouTube bhi" is two pauses, not one repeated.
         for action in MediaPlayer.assign(to: understood, in: command) {

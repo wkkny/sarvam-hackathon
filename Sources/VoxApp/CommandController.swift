@@ -116,6 +116,7 @@ final class CommandController {
         liveText = ""
         let transcriber = Transcriber(service: clients.listener, keyterms: Keyterms.list(for: apps, words: model.library.words))
         Task { await clients.warmUp() }
+        if purpose == .command, question == nil { Task { await BackupAgent.shared.helper()?.warmUp() } }
         command = Task { [weak self] in
             do {
                 let transcript = try await transcriber.transcribe(audio) { text in
@@ -299,7 +300,7 @@ final class CommandController {
         pill.show(.live(transcript))
         let plan: Plan
         do {
-            let result = try await router.route(transcript)
+            let result = try await route(transcript, with: router)
             plan = result.plan
             timing.guessed = result.guessed
         } catch {
@@ -316,6 +317,20 @@ final class CommandController {
             try await perform(action, transcript: transcript)
         } else {
             try await perform(plan.actions, missed: plan.missed, transcript: transcript)
+        }
+    }
+
+    /// Sarvam works out the command. If it can't, or leaves part out, the backup model tries.
+    private func route(_ command: String, with router: GuessingRouter) async throws -> (plan: Plan, guessed: Bool) {
+        do {
+            let result = try await router.route(command)
+            guard result.plan.missed > 0, result.plan.actions.count < Plan.limit,
+                  let plan = try? await BackupAgent.shared.helper()?.route(command, answersIn: .saved), plan.missed == 0 else { return result }
+            return (plan, false)
+        } catch {
+            guard !Task.isCancelled, [.invalidReply, .server(0)].contains(VoxError(error)),
+                  let plan = try? await BackupAgent.shared.helper()?.route(command, answersIn: .saved) else { throw error }
+            return (plan, false)
         }
     }
 
@@ -341,7 +356,7 @@ final class CommandController {
                 }
             case .findFile(let query, let type, let modified):
                 let search = FileSearch(query, type: type, modified: modified)
-                let result = await search.run()
+                let result = await search.run(for: transcript, backup: await BackupAgent.shared.helper())
                 try Task.checkCancellation()
                 if result.files.isEmpty {
                     let message = result.denied ? L("Allow folder access") : !result.finished ? L("Search incomplete") : L("No matching file: %@", search.terms)
@@ -423,7 +438,7 @@ final class CommandController {
             model.library.saveForLater(item)
             return .init(kind: .later, text: L("Saved for later"), label: item)
         case .startFocus: return .init(kind: .unknown, text: L("Focus sessions are coming soon"), isFailure: true)
-        case .findFile, .openApp, .answer, .playOnSpotify, .media: return .init(kind: .unknown, text: "", isFailure: true)
+        case .findFile, .openApp, .answer, .playOnSpotify, .media, .lookUp, .work, .controlTask, .askUser: return .init(kind: .unknown, text: "", isFailure: true)
         }
     }
 
@@ -487,6 +502,8 @@ final class CommandController {
             finish(.result(.media, line.text, elapsed))
         case .findFile: try await perform([action], missed: 0, transcript: transcript)
         case .startFocus: pill.show(.hint(L("Focus sessions are coming soon")))
+        // Connected once the task engine is in.
+        case .lookUp, .work, .controlTask, .askUser: break
         case .rememberWord(let word):
             let elapsed = timing.mark(.action)
             model.library.add(word)
@@ -667,7 +684,7 @@ final class CommandController {
             let command = words.correct(text)
             do {
                 let router = GuessingRouter(router: Router(client: client, answersIn: .saved), words: words)
-                return await perform(try await router.route(command).plan, forAgent: command)
+                return await perform(try await route(command, with: router).plan, forAgent: command)
             } catch {
                 return .failure(VoxError(error))
             }
@@ -704,7 +721,7 @@ final class CommandController {
                 }
             case .findFile(let query, let type, let modified):
                 let search = FileSearch(query, type: type, modified: modified)
-                let result = await search.run()
+                let result = await search.run(for: command, backup: await BackupAgent.shared.helper())
                 guard let file = result.files.first else {
                     if result.denied { return .failure(.notAllowed, "Allow folder access") }
                     if !result.finished { return .failure(.timeout, "Search incomplete") }
@@ -788,6 +805,7 @@ final class CommandController {
             guard let outcome = try? await openFile(file) else { return failed(.dismissed, "Cancelled") }
             if outcome.line.isFailure { return failed(.failed, outcome.english) }
             return (.init(message: outcome.english, action: "file"), outcome.line)
+        case .lookUp, .work, .controlTask, .askUser: return failed(.notAvailable, "Not available yet")
         case .startFocus: return failed(.notAvailable, "Vox can't start focus sessions yet")
         }
     }

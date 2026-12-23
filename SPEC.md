@@ -1,6 +1,8 @@
 # Vox spec
 
 > `Vox` is a placeholder name. Status: draft 2, 23 Dec 2026, revised after two independent reviews.
+>
+> **[SPEC-agents.md](SPEC-agents.md) covers handing work to Claude Code, Codex and OpenCode, which is now the main feature.** It drops focus sessions and replaces the backup model and the plan below.
 
 Vox is a Mac app that lives in the Dock and the menu bar. Hold a shortcut, say what you want in any supported Indian language, and it happens. Coding agents can use it too, through a CLI, to speak to you and hear your reply.
 
@@ -135,7 +137,7 @@ The look, and the reasons for it, are in [design.md](design.md).
 - **Known sites at launch:** Google, YouTube, Amazon, Maps, GitHub, Wikipedia.
 - **Unclear commands** become a web search.
 - **Apps:** at launch, index `/Applications`, `/System/Applications` and `~/Applications`, plus short names such as "VS Code" and "Chrome".
-- **Files:** search name, type and modified date in Desktop, Documents and Downloads. Read the folders directly: about 5 ms for 500 files, against 150 ms or more through Spotlight, and new files are found at once. Skip hidden files, `node_modules` and package contents. User-added folders are planned. Match words in any order, ignoring accents, case, separators and filler words. Try transliteration and similar sounds. Rank by name match, then newest first.
+- **Files:** search name, type and modified date in Desktop, Documents and Downloads. Read the folders directly: about 5 ms for 500 files, against 150 ms or more through Spotlight, and new files are found at once. Skip hidden files, `node_modules` and package contents. User-added folders are planned. Match words in any order, ignoring accents, case, separators and filler words. Try transliteration and similar sounds. Rank by name match, then newest first. List audio only when the user asks for it or nothing else matches.
 - **Matches:** search for up to 1.5 seconds, folder level by folder level. Open a single match only if the search finished. Otherwise list up to five, chosen with number keys, or arrows and Return.
 - **Safe opening:** resolve symlinks and Finder aliases, then open only an allowlist of document, image, audio and video types. Show everything else in Finder, including executables, apps, scripts, installers, disk images, archives, HTML and SVG. Say whether Vox opened the file or showed it in Finder.
 - **Dates:** "kal" can mean yesterday or tomorrow. For files it always means yesterday. Today and yesterday follow local calendar days.
@@ -407,6 +409,21 @@ Send the goal and the request as `state`, with one yes/no (`noul`) question: "Is
 - Set a calm voice. The v4 default is an advertising voice.
 - Limit is 3,500 characters per streaming request.
 
+### Backup model
+
+Optional, off by default. The user can pick Claude Code, Codex or OpenCode to help with commands Sarvam cannot settle. It uses the agent installed on the Mac and the account signed in there, so Vox needs no key.
+
+| When | What it does |
+|---|---|
+| Sarvam cannot work out the command, or leaves part of it out | Works it out again, with the same tools as Sarvam |
+| Several files match, and the command says more than the search used | Picks the ones meant. If only one is left, Vox opens it |
+| No file name matches | Looks through the 300 newest files. Vox always asks before opening one |
+
+- **Speed:** clear commands never wait for it. In tests, Claude Haiku and Codex Luna took about 1.2–2.5 s, and OpenCode about 1.1–4 s. After 6 seconds Vox carries on without it.
+- **Model:** the smallest one available, at low effort. The user can pick another.
+- **It gets no tools.** Claude Code runs with an empty tool list, Codex in an isolated thread, and OpenCode with every permission denied. None loads the user's MCP servers or instructions. Its reply is read as data: it can only name Vox's own actions, or numbers from the list of files.
+- **Kept running** for five minutes after use, so it answers quickly. Claude Code and Codex start when the shortcut is pressed. OpenCode takes about 600 MB, so it starts only when needed.
+
 ### ElevenLabs
 
 Optional. With an ElevenLabs key, the user can pick it for speech to text, text to speech, or both. Sarvam is the default for both, and always works out commands and answers.
@@ -513,7 +530,8 @@ Log these times for every command from day one: key down, first microphone audio
 
 - **Sent to Sarvam:** audio while the shortcut is held, transcripts, app names used as keyterms, the focus goal, and text to be spoken.
 - **Sent to ElevenLabs, only if the user picks it:** for speech to text, the audio and keyterms, including the user's words. For text to speech, the text to be spoken.
-- **Stays on the Mac:** command history (can be turned off or cleared), the Later list, file names found by search and timing logs. The user's words are sent as keyterms.
+- **Sent to the backup model's company, only if the user picks one:** hard commands, and the names, folders and dates of possible files, up to 300. Never what is in them.
+- **Stays on the Mac:** command history (can be turned off or cleared), the Later list, file names found by search (unless there is a backup model) and timing logs. The user's words are sent as keyterms.
 - Recordings are kept in memory and dropped once the command finishes.
 - The API keys are stored in Keychain and never printed, logged or returned by the CLI.
 
