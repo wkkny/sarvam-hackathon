@@ -10,7 +10,7 @@ public struct CLIRequest: Codable, Sendable, Equatable {
     public static let maxMessageLength = 3_500
     public static let maxDetailsBytes = 50_000
 
-    public enum Command: String, Codable, Sendable { case run, status, say, ask }
+    public enum Command: String, Codable, Sendable { case find, run, status, say, ask }
 
     public let version: Int
     public let id: String
@@ -24,6 +24,8 @@ public struct CLIRequest: Codable, Sendable, Equatable {
     public var language: String?
     /// For `say`: reply only when it has been spoken.
     public var wait: Bool?
+    /// For `find`: how many files to list.
+    public var limit: Int?
     /// For `ask`: seconds until the question is taken back.
     public var timeout: Int?
 
@@ -40,13 +42,15 @@ public struct CLIReply: Codable, Sendable, Equatable {
     public var id: String?
     /// What Vox did, in English, such as "Opened Slack". For answers, the answer.
     public var message: String?
-    /// web, site, app, answer, later or word.
+    /// web, site, app, file, find, answer, later or word.
     public var action: String?
     public var url: String?
     /// What the user said in reply to a question.
     public var transcript: String?
     /// The language of an answer, such as hi-IN.
     public var language: String?
+    /// What `find` found.
+    public var files: [FileMatch]?
     /// Each part, when one command asked for several things.
     public var results: [CLIReply]?
     public var status: Status?
@@ -95,12 +99,13 @@ public struct CLIReply: Codable, Sendable, Equatable {
 
     public static func failure(_ error: VoxError) -> CLIReply {
         switch error {
+        case .badElevenLabsKey, .limitedElevenLabsKey: failure(.setup, error.message)
         case .badKey: failure(.setup, "Sarvam did not accept the API key. Check it in Vox's Settings")
-        case .noCredits: failure(.noCredits, error.message)
+        case .noCredits, .noElevenLabsCredits: failure(.noCredits, error.message)
         case .rateLimited: failure(.rateLimited, error.message)
         case .offline: failure(.offline, error.message)
         case .invalidReply: failure(.notUnderstood, error.message)
-        case .server: failure(.service, error.message)
+        case .elevenLabsDown, .server: failure(.service, error.message)
         case .noSpeech, .failed: failure(.failed, error.message)
         }
     }

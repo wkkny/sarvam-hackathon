@@ -117,6 +117,34 @@ func namesThePlayerEachCommandMeans(command: String, actions: [Action], expected
     #expect(RealtimeEvent(json: Data(#"{"event":"session.begin"}"#.utf8)) == nil)
 }
 
+@Test func parsesElevenLabsEvents() throws {
+    func event(_ json: String) throws -> ElevenLabsEvent? { try ElevenLabsEvent(json: Data(json.utf8)) }
+    #expect(try event(#"{"message_type":"session_started","session_id":"x"}"#) == nil)
+    #expect(try event(#"{"message_type":"partial_transcript","text":"Slack"}"#) == .partial("Slack"))
+    #expect(try event(#"{"message_type":"committed_transcript","text":""}"#) == .final(""))
+    #expect(throws: VoxError.badElevenLabsKey) { try event(#"{"message_type":"auth_error","error":"You must be authenticated to use this endpoint."}"#) }
+    #expect(throws: VoxError.noElevenLabsCredits) { try event(#"{"message_type":"quota_exceeded","error":"x"}"#) }
+    #expect(throws: VoxError.elevenLabsDown) { try event(#"{"message_type":"something_new","error":"x"}"#) }
+}
+
+@Test func elevenLabsRequestsFitItsLimits() throws {
+    #expect(ElevenLabsClient.allowed((0..<150).map { "w\($0)" }).count == 100)
+    #expect(ElevenLabsClient.allowed((0..<90).map { _ in String(repeating: "a", count: 40) }).count == 25)
+    #expect(ElevenLabsClient.allowed([String(repeating: "a", count: 51), "Slack"]) == ["Slack"])
+    let client = ElevenLabsClient(key: "test")
+    let voice = try #require(Voice(for: "ନମସ୍କାର", language: nil))
+    let body = try JSONDecoder().decode([String: String].self, from: #require(client.speechRequest("ନମସ୍କାର", voice: voice).httpBody))
+    #expect(body["language_code"] == "or")
+}
+
+@Test(arguments: [
+    (401, "missing_permissions", VoxError.limitedElevenLabsKey), (401, "quota_exceeded", .noElevenLabsCredits), (400, "invalid_api_key_length", .badElevenLabsKey),
+    (401, "", .badElevenLabsKey), (429, "", .rateLimited), (500, "", .elevenLabsDown),
+])
+func readsElevenLabsErrors(status: Int, reason: String, expected: VoxError) {
+    #expect(ElevenLabsClient(key: "test").speechError(status: status, body: Data(#"{"detail":{"status":"\#(reason)"}}"#.utf8)) == expected)
+}
+
 @Test func wavHeaderIsCorrect() {
     let wav = Transcriber.wav(Data(count: 3200))
     #expect(wav.count == 3244)
@@ -289,7 +317,8 @@ func leavesOtherCommandsAlone(command: String) {
 /// Every string in the app must be translated in every language, with the same gaps to fill in.
 @Test func interfaceIsFullyTranslated() throws {
     let root = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-    var keys = Set([VoxError.badKey, .noCredits, .rateLimited, .offline, .noSpeech, .invalidReply, .server(0)].map(\.message))
+    var keys = Set([VoxError.badKey, .noCredits, .rateLimited, .offline, .noSpeech, .invalidReply, .server(0),
+                    .badElevenLabsKey, .noElevenLabsCredits, .limitedElevenLabsKey, .elevenLabsDown].map(\.message))
     keys.insert("Something went wrong")
     let call = /\bL\("([^"]+)"/
     for file in try FileManager.default.contentsOfDirectory(at: root.appending(path: "Sources/VoxApp"), includingPropertiesForKeys: nil) {
@@ -450,4 +479,75 @@ func leavesOtherCommandsAlone(command: String) {
     #expect(ModifierKey.held(flags: 0x180150, fn: true) == [.fn, .rightOption, .rightCommand])
     #expect(ModifierKey.held(flags: 0x80000, fn: false) == [.option])
     #expect(ModifierKey.held(flags: 0x100, fn: false).isEmpty)
+}
+
+@Test func fileNamesAndDates() throws {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = try #require(TimeZone(identifier: "America/New_York"))
+    let now = try Date("2026-03-09T06:00:00Z", strategy: .iso8601)
+    let search = FileSearch("मेरा रिज्यूमे", type: "PDF", modified: "yesterday", now: now, calendar: calendar)
+    let day = try #require(search.day)
+    #expect(day.duration == 23 * 3600)
+    let first = FileMatch(path: "/Resume.pdf", type: "pdf", modified: day.start)
+    let later = FileMatch(path: "/Résumé.pdf", type: "pdf", modified: day.end - 1)
+    let partial = FileMatch(path: "/old_resume-final.pdf", type: "pdf", modified: day.end - 0.5)
+    let today = FileMatch(path: "/Resume.pdf", type: "pdf", modified: day.end)
+    #expect(search.ranked([partial, first, today, later]) == [later, first, partial])
+    #expect(FileSearch("final wala file OLD document resume").score(partial) != nil)
+    #expect(FileSearch("resume", type: "Word").score(first) == nil)
+    #expect(FileSearch("resume", modified: "today", now: now, calendar: calendar).ranked([first, today]) == [today])
+    #expect(FileSearch("photo", type: "photo").types.contains("jpg"))
+    #expect(FileSearch("slides", type: "presentation").types.contains("pptx"))
+}
+
+@Test func fileOpeningSafety() throws {
+    let fm = FileManager.default
+    let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    try fm.createDirectory(at: root, withIntermediateDirectories: false)
+    defer { try? fm.removeItem(at: root) }
+    func match(_ name: String) -> FileMatch {
+        FileMatch(path: root.appendingPathComponent(name).path, type: "pdf", modified: Date())
+    }
+    for ext in ["command","app","sh","terminal","webloc","html","svg","pkg","dmg","zip","unknown"] {
+        let file = match("test." + ext)
+        try Data().write(to: file.url)
+        #expect(!file.destination().open)
+    }
+    let pdf = match("test.pdf")
+    try Data().write(to: pdf.url)
+    #expect(pdf.destination().open)
+    try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: pdf.path)
+    #expect(!pdf.destination().open)
+    let link = match("link.pdf")
+    try fm.createSymbolicLink(at: link.url, withDestinationURL: match("test.sh").url)
+    #expect(!link.destination().open)
+    #expect(link.destination().url.pathExtension == "sh")
+    let alias = match("alias.pdf")
+    let bookmark = try match("test.command").url.bookmarkData(options: .suitableForBookmarkFile)
+    try URL.writeBookmarkData(bookmark, to: alias.url)
+    #expect(!alias.destination().open)
+    #expect(alias.destination().url.pathExtension == "command")
+}
+
+@Test func findArgumentsAndOutput() throws {
+    var call = CLIArguments.Call(.find, text: "my file")
+    call.limit = 10
+    #expect(try CLIArguments.parse(["find","my","file"]) == (.call(call), false))
+    call.limit = 50
+    #expect(try CLIArguments.parse(["find","my file","--limit","50","--json"]) == (.call(call), true))
+    for bad in [["find"], ["find","x","--limit","0"], ["find","x","--limit","51"], ["run","x","--limit","1"]] {
+        #expect(throws: CLIArguments.Mistake.self) { try CLIArguments.parse(bad) }
+    }
+    let path = "/a\n\u{1b}\t\".pdf"
+    #expect(FileMatch.display(path) == "/a\".pdf")
+    var reply = CLIReply()
+    reply.files = [.init(path: path, type: "pdf", modified: Date())]
+    #expect(try JSONDecoder().decode(CLIReply.self, from: JSONEncoder().encode(reply)).files?.first?.path == path)
+}
+
+@Test func findsFilesByKindNamedInTheQuery() {
+    func file(_ name: String) -> FileMatch { .init(path: "/tmp/\(name)", type: (name as NSString).pathExtension, modified: Date()) }
+    let files = ["budget.xlsx", "budget.pdf", "Screenshot 2026-12-24.png", "beach.png"].map(file)
+    #expect(FileSearch("budget spreadsheet").ranked(files).map(\.name) == ["budget.xlsx"])
+    #expect(FileSearch("screenshot").ranked(files).map(\.name) == ["Screenshot 2026-12-24.png"])
 }

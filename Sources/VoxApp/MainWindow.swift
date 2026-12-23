@@ -32,6 +32,7 @@ final class AppModel {
     /// A message from an agent, open in place of the page.
     var reading: HistoryItem?
     var hasKey: Bool
+    var hasElevenLabsKey = KeyStore.elevenLabs.load() != nil
     var micStatus: AVAuthorizationStatus
     /// macOS also reacts to fn. Checked again whenever the window is opened or comes to the front.
     var macOSUsesFn = FnKey.isUsedByMacOS

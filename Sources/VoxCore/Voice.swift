@@ -46,22 +46,28 @@ public struct Voice: Sendable, Equatable {
     }
 }
 
-extension SarvamClient {
+/// A company that turns text into speech.
+public protocol TextToSpeech: Sendable {
+    var session: URLSession { get }
+    func speechRequest(_ text: String, voice: Voice) -> URLRequest
+    func speechError(status: Int, body: Data) -> VoxError
+}
+
+extension TextToSpeech {
     /// Speech for `text`, as it is made. The first piece arrives long before the last.
-    public func speech(_ text: String, voice: Voice) -> AsyncThrowingStream<Data, any Error> {
+    /// `backup` speaks instead if this one cannot start.
+    public func speech(_ text: String, voice: Voice, backup: (any TextToSpeech)? = nil) -> AsyncThrowingStream<Data, any Error> {
         AsyncThrowingStream { feed in
             let task = Task {
                 do {
-                    var request = request("text-to-speech/stream", timeout: 10)
-                    request.httpMethod = "POST"
-                    request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-                    request.httpBody = try JSONSerialization.data(withJSONObject: [
-                        "text": String(text.prefix(Voice.maxLength)), "language_code": voice.language, "speaker": voice.speaker,
-                        "model": "bulbul:v4-flash", "output_audio_codec": "linear16", "speech_sample_rate": Voice.sampleRate,
-                    ] as [String: Any])
-                    let (bytes, response) = try await session.bytes(for: request)
-                    let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-                    guard status == 200 else { throw VoxError.status(status) }
+                    let bytes: URLSession.AsyncBytes
+                    do {
+                        bytes = try await open(text, voice: voice)
+                    } catch {
+                        guard let backup, !Task.isCancelled else { throw error }
+                        NSLog("Vox: using the backup voice: \(VoxError(error).message)")
+                        bytes = try await backup.open(text, voice: voice)
+                    }
                     // 50 ms at a time. Always whole samples, because a sample is two bytes.
                     let size = Voice.sampleRate / 20 * 2
                     var piece = Data(capacity: size)
@@ -79,4 +85,31 @@ extension SarvamClient {
             feed.onTermination = { _ in task.cancel() }
         }
     }
+
+    func open(_ text: String, voice: Voice) async throws -> URLSession.AsyncBytes {
+        let (bytes, response) = try await session.bytes(for: speechRequest(String(text.prefix(Voice.maxLength)), voice: voice))
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else {
+            var body = Data()
+            for try await byte in bytes.prefix(4_000) { body.append(byte) }
+            throw speechError(status: status, body: body)
+        }
+        return bytes
+    }
+}
+
+extension SarvamClient: TextToSpeech {
+    public func speechRequest(_ text: String, voice: Voice) -> URLRequest {
+        var request = request("text-to-speech/stream", timeout: 10)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        let body: JSON = [
+            "text": .string(text), "language_code": .string(voice.language), "speaker": .string(voice.speaker),
+            "model": "bulbul:v4-flash", "output_audio_codec": "linear16", "speech_sample_rate": .number(Double(Voice.sampleRate)),
+        ]
+        request.httpBody = body.data
+        return request
+    }
+
+    public func speechError(status: Int, body: Data) -> VoxError { .status(status) }
 }

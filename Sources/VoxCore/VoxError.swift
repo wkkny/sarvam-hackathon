@@ -2,6 +2,9 @@ import Foundation
 
 public enum VoxError: Error, Equatable, Sendable {
     case badKey, noCredits, rateLimited, offline, noSpeech, invalidReply
+    case badElevenLabsKey, noElevenLabsCredits, elevenLabsDown
+    /// The key works, but may not use speech to text or text to speech.
+    case limitedElevenLabsKey
     case server(Int)
     case failed(String)
 
@@ -13,13 +16,18 @@ public enum VoxError: Error, Equatable, Sendable {
         case .offline: "You're offline"
         case .noSpeech: "Didn't catch that"
         case .invalidReply: "Not sure what to do with that"
+        case .badElevenLabsKey: "Check your ElevenLabs API key in Settings"
+        case .noElevenLabsCredits: "Your ElevenLabs credits have run out"
+        case .limitedElevenLabsKey: "Your ElevenLabs key needs access to Speech to Text and Text to Speech"
+        case .elevenLabsDown: "ElevenLabs isn't responding"
         case .server: "Sarvam isn't responding"
         case .failed(let text): text
         }
     }
 
     /// Retrying over another endpoint cannot fix these.
-    var isAccountProblem: Bool { self == .badKey || self == .noCredits }
+    var isAccountProblem: Bool { isKeyProblem || self == .noCredits || self == .noElevenLabsCredits }
+    public var isKeyProblem: Bool { [.badKey, .badElevenLabsKey, .limitedElevenLabsKey].contains(self) }
 
     static func status(_ code: Int) -> VoxError {
         switch code {

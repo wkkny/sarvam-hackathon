@@ -135,10 +135,10 @@ The look, and the reasons for it, are in [design.md](design.md).
 - **Known sites at launch:** Google, YouTube, Amazon, Maps, GitHub, Wikipedia.
 - **Unclear commands** become a web search.
 - **Apps:** at launch, index `/Applications`, `/System/Applications` and `~/Applications`, plus short names such as "VS Code" and "Chrome".
-- **Files:** search name, type and modified date through Spotlight in Desktop, Documents and Downloads, plus folders the user adds. Skip hidden files.
-- **Matches:** wait until Spotlight finishes its first pass, up to 1.5 seconds. Open a single match only if the search finished. Otherwise list up to five, chosen with number keys, or arrows and Return.
-- **Safe opening:** resolve links, then open only an allowlist of document, image, audio and video types. Show everything else in Finder, including apps, scripts, installers and disk images.
-- **Dates:** "kal" can mean yesterday or tomorrow. For files it always means yesterday.
+- **Files:** search name, type and modified date in Desktop, Documents and Downloads. Read the folders directly: about 5 ms for 500 files, against 150 ms or more through Spotlight, and new files are found at once. Skip hidden files, `node_modules` and package contents. User-added folders are planned. Match words in any order, ignoring accents, case, separators and filler words. Try transliteration and similar sounds. Rank by name match, then newest first.
+- **Matches:** search for up to 1.5 seconds, folder level by folder level. Open a single match only if the search finished. Otherwise list up to five, chosen with number keys, or arrows and Return.
+- **Safe opening:** resolve symlinks and Finder aliases, then open only an allowlist of document, image, audio and video types. Show everything else in Finder, including executables, apps, scripts, installers, disk images, archives, HTML and SVG. Say whether Vox opened the file or showed it in Finder.
+- **Dates:** "kal" can mean yesterday or tomorrow. For files it always means yesterday. Today and yesterday follow local calendar days.
 
 ### 3.4 Answers
 
@@ -167,6 +167,7 @@ First run asks for a Sarvam API key, validates it, asks for microphone access, a
 | Problem | What the user sees |
 |---|---|
 | No speech heard | "Didn't catch that" |
+| Folder access refused | “Allow folder access” if no matches are visible. Never auto-open partial results. |
 | No file found | "No matching file", with the search terms |
 | Offline | "You're offline" |
 | Bad key (REST `403`, or realtime `error.code` of `invalid_subscription_key`) | Prompt to re-enter the key |
@@ -285,7 +286,7 @@ One Swift package with three targets:
 | Audio input | `AVCaptureSession`, giving 16 kHz mono 16-bit PCM. Prepared in advance, started off the main thread at key down. Not `AVAudioEngine`: with Bluetooth earbuds it stopped itself 0.1 s into every recording, and it took about 250 ms to give its first audio, against 70 ms (built-in microphone, 23 Dec) |
 | Audio output | An audio queue (`AudioQueueNewOutput`), fed PCM as it arrives. Not `AVAudioEngine`: Bluetooth earbuds leave call mode about 2 s after a recording, which stopped the engine and dropped the rest of the answer. With earbuds, an 8 s clip stopped after 2.2 s; now all of it plays (23 Dec) |
 | Network | `URLSession`, `URLSessionWebSocketTask` |
-| Files | Spotlight through `NSMetadataQuery` |
+| Files | `FileManager`, reading folders directly |
 | Opening things | `NSWorkspace`, behind the safe-opening rules |
 | API key | Keychain |
 | Settings and saved list | `UserDefaults` and a JSON file |
@@ -406,6 +407,22 @@ Send the goal and the request as `state`, with one yes/no (`noul`) question: "Is
 - Set a calm voice. The v4 default is an advertising voice.
 - Limit is 3,500 characters per streaming request.
 
+### ElevenLabs
+
+Optional. With an ElevenLabs key, the user can pick it for speech to text, text to speech, or both. Sarvam is the default for both, and always works out commands and answers.
+
+| Job | Endpoint | Model |
+|---|---|---|
+| Speech to text | `wss://api.elevenlabs.io/v1/speech-to-text/realtime` | `scribe_v3_live`, with `commit_strategy=manual` and `multilang_mode=true` |
+| If the realtime connection fails | `POST /v1/speech-to-text` | `scribe_v3` |
+| Text to speech | `POST /v1/text-to-speech/{voice}/stream` | `eleven_v4_turbo`, which speaks all 11 languages, including Odia |
+
+- **Speed:** in 15 recordings the final transcript took about 310 ms after key up, against about 100–140 ms from Sarvam. Speech starts after about 190 ms, against about 150 ms. Much of the difference looks like distance: the India server answers in about 70 ms, but refused a normal key.
+- **Script:** ElevenLabs writes Indian languages in their own script, so dictation gives "कल वाला resume" where Sarvam gives "Kal wala resume". Commands work with both.
+- `keyterms`: at most 100 terms and 1,000 characters in all. ElevenLabs charges extra for them.
+- **If its voice cannot start**, Sarvam's voice reads the answer.
+- **Checking a key** tries both services, because a key can be limited to some of them.
+
 ## 6. CLI
 
 | Command | Result |
@@ -420,7 +437,7 @@ Send the goal and the request as `state`, with one yes/no (`noul`) question: "Is
 
 Every command accepts `--json`, which prints the result or the error as JSON on stdout. Without it, results go to stdout and errors to stderr. Messages are always in English, except answers.
 
-`run`, `status`, `say` and `ask` are built. The rest are planned.
+`run`, `find`, `status`, `say` and `ask` are built. The rest are planned.
 
 ```json
 { "ok": true, "transcript": "haan, kar do" }
@@ -457,6 +474,7 @@ Every command accepts `--json`, which prints the result or the error as JSON on 
 - Messages queue, up to five, and appear one at a time, never over the user's own command. The timeout includes time in the queue. Further messages fail at once.
 - If the agent disconnects or times out, remove its question immediately.
 - Limit questions to 500 characters and `say` to 3,500.
+- `find` searches the words directly, without a model or API key. It lists full path, type and modified date for up to 10 matches (limit 1–50). JSON preserves paths. Text output removes control characters.
 - `run` has the same limits as voice, and the focus check applies. If the user is asked and saves the item for later, return exit code 5.
 - If `run` matches several apps or files, it returns the list and opens nothing. If it finds nothing, or is not understood, it returns an error. It never shows an offer or a list, because those take the user's keyboard.
 - `run` works apart from the user's own commands, so an agent never interrupts one. Vox shows what `run` did in the pill and in History. Answers go to the agent and History, but not on screen.
@@ -494,9 +512,10 @@ Log these times for every command from day one: key down, first microphone audio
 ## 8. Privacy
 
 - **Sent to Sarvam:** audio while the shortcut is held, transcripts, app names used as keyterms, the focus goal, and text to be spoken.
+- **Sent to ElevenLabs, only if the user picks it:** for speech to text, the audio and keyterms, including the user's words. For text to speech, the text to be spoken.
 - **Stays on the Mac:** command history (can be turned off or cleared), the Later list, file names found by search and timing logs. The user's words are sent as keyterms.
 - Recordings are kept in memory and dropped once the command finishes.
-- The API key is stored in Keychain and never printed, logged or returned by the CLI.
+- The API keys are stored in Keychain and never printed, logged or returned by the CLI.
 
 ## 9. Tests
 

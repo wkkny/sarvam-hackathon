@@ -13,6 +13,7 @@ public enum CLIArguments: Equatable {
         public var from: String?
         public var language: String?
         public var wait = false
+        public var limit: Int?
         public var timeout = 120
 
         public init(_ command: CLIRequest.Command, text: String? = nil) {
@@ -33,6 +34,7 @@ public enum CLIArguments: Equatable {
       vox ask <question>  Ask the user, and wait for their spoken reply
       vox say <text>      Tell the user something, out loud
       vox run <command>   Run a command as if the user had said it
+      vox find <query> [--limit 10]  List files without opening them (1–50)
       vox status          Show whether Vox is ready
 
     Options for ask and say:
@@ -69,7 +71,7 @@ public enum CLIArguments: Equatable {
             case "--help", "-h": special = .help
             case "--version": special = .version
             case "--wait": wait = true
-            case "--details", "--from", "--lang", "--timeout":
+            case "--details", "--from", "--lang", "--timeout", "--limit":
                 guard let value = rest.popFirst() else { throw Mistake(message: "\(argument) needs a value") }
                 values[argument] = value
             // Everything after "--" is text, even if it starts with a dash.
@@ -89,6 +91,7 @@ public enum CLIArguments: Equatable {
         let allowed: Set<String> = switch command {
         case .ask: ["--details", "--from", "--lang", "--timeout"]
         case .say: ["--details", "--from", "--lang"]
+        case .find: ["--limit"]
         case .run, .status: []
         }
         if let wrong = values.keys.sorted().first(where: { !allowed.contains($0) }) ?? (wait && command != .say ? "--wait" : nil) {
@@ -99,9 +102,13 @@ public enum CLIArguments: Equatable {
             return (.call(.init(.status)), json)
         }
         guard !text.isEmpty else { throw Mistake(message: "Give vox \(name) some text") }
-        guard text.count <= command.maxLength else { throw Mistake(message: "Keep the text under \(command.maxLength) characters\(command == .run ? "" : ". Put the rest in --details")") }
+        guard text.count <= command.maxLength else { throw Mistake(message: "Keep the text under \(command.maxLength) characters\(command == .run || command == .find ? "" : ". Put the rest in --details")") }
 
         var call = Call(command, text: text)
+        if command == .find {
+            guard let limit = Int(values["--limit"] ?? "10"), (1...50).contains(limit) else { throw Mistake(message: "--limit must be 1 to 50") }
+            call.limit = limit
+        }
         call.wait = wait
         call.detailsPath = values["--details"]
         call.from = values["--from"]
@@ -128,7 +135,7 @@ public enum CLIArguments: Equatable {
 extension CLIRequest.Command {
     public var maxLength: Int {
         switch self {
-        case .run, .status: CLIRequest.maxCommandLength
+        case .find, .run, .status: CLIRequest.maxCommandLength
         case .ask: CLIRequest.maxQuestionLength
         case .say: CLIRequest.maxMessageLength
         }

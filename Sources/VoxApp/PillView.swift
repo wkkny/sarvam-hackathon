@@ -220,9 +220,10 @@ struct PillView: View {
     }
 
     private func list(_ title: String, _ choices: [Choice]) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let kind: HistoryItem.Kind = choices.first?.detail == nil ? .app : .file
+        return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 10) {
-                Badge(icon: HistoryItem.Kind.app.icon, color: HistoryItem.Kind.app.pillColor)
+                Badge(icon: kind.icon, color: kind.pillColor)
                 Text(title).font(Typeface.sans.font(15, weight: 500))
             }
             .padding(.bottom, 6)
@@ -236,7 +237,7 @@ struct PillView: View {
                         if let icon = choice.icon { Image(nsImage: icon).resizable().frame(width: 20, height: 20) }
                         Text(choice.title).font(Typeface.sans.font(14, weight: 500)).lineLimit(1).truncationMode(.middle)
                         Spacer(minLength: 12)
-                        if let detail = choice.detail { Text(detail).foregroundStyle(Color.pillQuiet) }
+                        if let detail = choice.detail { Text(detail).foregroundStyle(Color.pillQuiet).lineLimit(1).truncationMode(.middle).frame(maxWidth: 150, alignment: .trailing) }
                     }
                     .font(Typeface.sans.font(14)).padding(8)
                     .background(model.selection == index ? .white.opacity(0.12) : .clear, in: .rect(cornerRadius: 11))

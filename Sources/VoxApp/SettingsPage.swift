@@ -8,18 +8,18 @@ struct SettingsPage: View {
     @AppStorage(Speaker.agentKey) private var speaksForAgents = true
     @AppStorage(Speaker.key) private var speaksAnswers = true
     @AppStorage(DockIcon.key) private var hidesDockIcon = false
-    @State private var key = ""
-    @State private var status: Status = .idle
-    @State private var isEditing = false
-    @State private var confirmsDelete = false
     @State private var hasTool = CommandLineTool.isInstalled
     @State private var toolFailed = false
 
-    enum Status: Equatable { case idle, checking, failed(String) }
-
     var body: some View {
         PageLayout(title: L("Settings")) {
-            if model.hasKey && !isEditing { savedKey } else { keyForm }
+            KeyRow(store: .sarvam, name: L("Sarvam key"), detail: L("Your voice, words and app names go to Sarvam."), site: "https://indus.sarvam.ai", hasKey: $model.hasKey,
+                   warning: (L("Delete your Sarvam key?"), L("Vox stops working until you add a key again. The key itself stays active in your Sarvam account.")),
+                   refusal: L("Sarvam didn't accept this key"), check: { try await SarvamClient(key: $0).validateKey() }, onChange: model.onKeyChange)
+            KeyRow(store: .elevenLabs, name: L("ElevenLabs key"), detail: L("Optional, for speech only."), site: "https://elevenlabs.io/app/settings/api-keys", hasKey: $model.hasElevenLabsKey,
+                   warning: (L("Delete your ElevenLabs key?"), L("Vox goes back to Sarvam for speech. The key itself stays active in your ElevenLabs account.")),
+                   refusal: L("ElevenLabs didn't accept this key"), check: { try await ElevenLabsClient(key: $0).validateKey() }, onChange: model.onKeyChange)
+            if model.hasElevenLabsKey { SpeechServiceRows() }
             ShortcutSetupView(setup: model.setup)
             ShortcutSetupView(setup: model.dictation)
             if model.warnsAboutFn { FnNotice() }
@@ -82,86 +82,6 @@ struct SettingsPage: View {
             }
         } below: {
             if toolFailed { Text(L("Couldn't install it. Check whether ~/.local/bin/vox already exists.")).role(.small).foregroundStyle(Color.danger) }
-        }
-    }
-
-    private var savedKey: some View {
-        ControlRow(name: L("Sarvam key"), detail: L("Your voice, words and app names go to Sarvam.")) {
-            Icon(name: "checkmark.circle.fill").foregroundStyle(Color.good)
-            Text(L("Configured")).role(.label).foregroundStyle(Color.good)
-            Menu {
-                Button(L("Edit"), systemImage: "square.and.pencil") {
-                    status = .idle
-                    isEditing = true
-                }
-                Button(L("Delete"), systemImage: "trash", role: .destructive) { confirmsDelete = true }
-            } label: {
-                Image(systemName: "ellipsis").foregroundStyle(Color.quiet).frame(width: 28, height: 28).contentShape(.rect)
-            }
-            .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-            .help(L("Key options")).accessibilityLabel(L("Key options"))
-        } below: {
-            if case .failed(let message) = status { Text(message).role(.small).foregroundStyle(Color.danger) }
-        }
-        .confirmationDialog(L("Delete your Sarvam key?"), isPresented: $confirmsDelete) {
-            Button(L("Delete key"), role: .destructive, action: delete)
-        } message: {
-            Text(L("Vox stops working until you add a key again. The key itself stays active in your Sarvam account."))
-        }
-    }
-
-    private var keyForm: some View {
-        ControlRow(name: L("Sarvam key")) {
-            VoxField(prompt: model.hasKey ? L("Paste a new key to replace it") : L("Paste your key"), text: $key, isSecret: true).onSubmit(save)
-            Button(L("Save"), action: save).buttonStyle(VoxButton(kind: .primary, height: 36)).disabled(trimmed.isEmpty || status == .checking)
-            if model.hasKey { Button(L("Cancel"), action: stopEditing).buttonStyle(VoxButton(height: 36)).disabled(status == .checking) }
-        } below: {
-            HStack {
-                switch status {
-                case .idle: Text(L("Stored in your keychain.")).foregroundStyle(Color.quiet)
-                case .checking: Text(L("Checking…")).foregroundStyle(Color.quiet)
-                case .failed(let message): Text(message).foregroundStyle(Color.danger)
-                }
-                Spacer()
-                Button(L("Get a key ↗")) { NSWorkspace.shared.open(URL(string: "https://indus.sarvam.ai")!) }.buttonStyle(.quiet)
-            }
-            .role(.small)
-        }
-    }
-
-    private var trimmed: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
-
-    private func stopEditing() {
-        key = ""
-        status = .idle
-        isEditing = false
-    }
-
-    private func delete() {
-        guard KeyStore.delete() else {
-            status = .failed(L("Couldn't delete it from your keychain"))
-            return
-        }
-        stopEditing()
-        model.hasKey = false
-        model.onKeyChange()
-    }
-
-    private func save() {
-        let candidate = trimmed
-        guard !candidate.isEmpty, status != .checking else { return }
-        status = .checking
-        Task {
-            do {
-                try await SarvamClient(key: candidate).validateKey()
-                guard KeyStore.save(candidate) else { throw VoxError.failed(L("Couldn't save to your keychain")) }
-                model.hasKey = true
-                stopEditing()
-                model.onKeyChange()
-            } catch {
-                let error = VoxError(error)
-                status = .failed(error == .badKey ? L("Sarvam didn't accept this key") : L(error.message))
-            }
         }
     }
 }

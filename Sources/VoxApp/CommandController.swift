@@ -15,7 +15,8 @@ final class CommandController {
     var openMessage: (HistoryItem) -> Void = { _ in }
     private let openSettings: () -> Void
     private let trigger: TalkTrigger
-    private var client: SarvamClient?
+    private var client: SarvamClient? { clients?.sarvam }
+    private var clients: SpeechClients?
     private var apps = AppIndex(apps: [])
     private var appScan: Task<Void, Never>?
 
@@ -71,7 +72,7 @@ final class CommandController {
         appScan = Task { apps = await Task.detached { AppIndex.scan() }.value }
     }
 
-    func reloadKey() { client = KeyStore.load().map(SarvamClient.init) }
+    func reloadKey() { clients = KeyStore.sarvam.load().map { SpeechClients(SarvamClient(key: $0)) } }
 
     // MARK: Shortcut
 
@@ -84,7 +85,7 @@ final class CommandController {
         let question = purpose == .command ? inbox.questionToAnswer : nil
         // First, so the microphone does not hear Vox.
         stopSpeaking()
-        guard let client else {
+        guard let client, let clients else {
             pill.show(.failure(L("Add your Sarvam API key first")))
             openSettings()
             return
@@ -113,8 +114,8 @@ final class CommandController {
         let id = UUID()
         recordingID = id
         liveText = ""
-        let transcriber = Transcriber(client: client, keyterms: Keyterms.list(for: apps, words: model.library.words))
-        Task { await client.warmUp() }
+        let transcriber = Transcriber(service: clients.listener, keyterms: Keyterms.list(for: apps, words: model.library.words))
+        Task { await clients.warmUp() }
         command = Task { [weak self] in
             do {
                 let transcript = try await transcriber.transcribe(audio) { text in
@@ -265,7 +266,7 @@ final class CommandController {
         endRecording()
         pill.model.replyingTo = nil
         pill.show(.failure(L(error.message)))
-        if error == .badKey { openSettings() }
+        if error.isKeyProblem { openSettings() }
     }
 
     // MARK: Progress
@@ -314,15 +315,17 @@ final class CommandController {
         if let action = plan.actions.first, plan.actions.count == 1, plan.missed == 0 {
             try await perform(action, transcript: transcript)
         } else {
-            try await perform(plan, transcript: transcript)
+            try await perform(plan.actions, missed: plan.missed, transcript: transcript)
         }
     }
 
     /// Runs several actions in the order they were said, then reports on all of them together.
-    private func perform(_ plan: Plan, transcript: String) async throws {
+    private func perform(_ actions: [Action], missed: Int, transcript: String) async throws {
         // An app the user still has to pick holds its place with nil.
         var lines: [ResultLine?] = [], opened: [String] = [], unclear: [(line: Int, matches: [InstalledApp])] = [], answers: [(text: String, language: String?)] = []
-        for action in plan.actions {
+        var fileChoices: [(Int, [FileMatch])] = []
+        for action in actions {
+            try Task.checkCancellation()
             switch action {
             case .openApp(let name):
                 let matches = apps.matches(name)
@@ -336,6 +339,19 @@ final class CommandController {
                     unclear.append((lines.count, matches))
                     lines.append(nil)
                 }
+            case .findFile(let query, let type, let modified):
+                let search = FileSearch(query, type: type, modified: modified)
+                let result = await search.run()
+                try Task.checkCancellation()
+                if result.files.isEmpty {
+                    let message = result.denied ? L("Allow folder access") : !result.finished ? L("Search incomplete") : L("No matching file: %@", search.terms)
+                    lines.append(.init(kind: .file, text: message, isFailure: true))
+                } else if result.finished && result.files.count == 1 {
+                    lines.append(try await openFile(result.files[0]).line)
+                } else {
+                    fileChoices.append((lines.count, result.files))
+                    lines.append(nil)
+                }
             case .answer(let text, let language): answers.append((text, language))
             case .playOnSpotify(let query): lines.append(Self.line(for: try await Spotify.play(query), query))
             case .media(let command, let player): lines.append(Self.line(for: await MediaControl.run(command, on: player), command, player))
@@ -343,7 +359,7 @@ final class CommandController {
             }
         }
         let elapsed = timing.mark(.action)
-        if plan.missed > 0 { lines.append(.init(kind: .unknown, text: L("Some of that was left out"), isFailure: true)) }
+        if missed > 0 { lines.append(.init(kind: .unknown, text: L("Some of that was left out"), isFailure: true)) }
 
         func finish() {
             let all = lines.compactMap(\.self) + answers.map { .init(kind: .answer, text: $0.text) }
@@ -351,12 +367,33 @@ final class CommandController {
             var outcome = all.filter { $0.kind != .app || $0.isFailure }.map(\.text)
             if !opened.isEmpty { outcome.insert(L("Opened %@", Localizer.shared.list(opened)), at: 0) }
             record(transcript, all.first { !$0.isFailure }?.kind ?? .unknown, outcome.joined(separator: " · "))
-            pill.show(.summary(all, elapsed))
+            if all.count == 1, let line = all.first, line.kind == .file {
+                pill.show(line.isFailure ? .failure(line.text) : .result(.file, line.text, elapsed))
+            } else {
+                pill.show(.summary(all, elapsed))
+            }
             let speech = answers.map(\.text).joined(separator: " ")
             if !speakAnswer(speech, language: answers.first?.language) { timing.save() }
         }
         /// Everything clear is done. Ask about the rest one at a time.
         func askNext() {
+            if !fileChoices.isEmpty {
+                let (line, files) = fileChoices.removeFirst()
+                pill.show(.choices(L("Which file?"), files.map { file in
+                    let folder = FileMatch.display(file.url.deletingLastPathComponent().lastPathComponent)
+                    let detail = folder + " · " + file.modified.formatted(date: .abbreviated, time: .shortened)
+                    return Choice(title: file.name, detail: detail, icon: NSWorkspace.shared.icon(forFile: file.path)) { [weak self] in
+                        guard let self else { return }
+                        self.pill.show(.live(transcript))
+                        self.command = Task {
+                            guard let result = try? await self.openFile(file) else { return }
+                            lines[line] = result.line
+                            askNext()
+                        }
+                    }
+                }))
+                return
+            }
             guard !unclear.isEmpty else { return finish() }
             let (line, matches) = unclear.removeFirst()
             pill.show(.choices(L("Which app?"), matches.map { app in
@@ -385,9 +422,8 @@ final class CommandController {
         case .saveForLater(let item):
             model.library.saveForLater(item)
             return .init(kind: .later, text: L("Saved for later"), label: item)
-        case .findFile: return .init(kind: .unknown, text: L("Opening files is coming next"), isFailure: true)
         case .startFocus: return .init(kind: .unknown, text: L("Focus sessions are coming soon"), isFailure: true)
-        case .openApp, .answer, .playOnSpotify, .media: return .init(kind: .unknown, text: "", isFailure: true)
+        case .findFile, .openApp, .answer, .playOnSpotify, .media: return .init(kind: .unknown, text: "", isFailure: true)
         }
     }
 
@@ -449,7 +485,7 @@ final class CommandController {
             guard !line.isFailure else { return pill.show(.failure(line.text)) }
             record(transcript, .media, line.text)
             finish(.result(.media, line.text, elapsed))
-        case .findFile: pill.show(.hint(L("Opening files is coming next")))
+        case .findFile: try await perform([action], missed: 0, transcript: transcript)
         case .startFocus: pill.show(.hint(L("Focus sessions are coming soon")))
         case .rememberWord(let word):
             let elapsed = timing.mark(.action)
@@ -467,9 +503,9 @@ final class CommandController {
     /// False if the answer should only be read. Otherwise the timing is saved when the voice starts.
     private func speakAnswer(_ text: String, language: String?) -> Bool {
         guard isSpoken, !text.isEmpty, UserDefaults.standard.object(forKey: Speaker.key) as? Bool ?? true,
-              let client, let voice = Voice(for: text, language: language) else { return false }
+              let clients, let voice = Voice(for: text, language: language) else { return false }
         let timing = timing
-        speak(client.speech(text, voice: voice)) {
+        speak(clients.speech(text, voice: voice)) {
             var timing = timing
             timing.mark(.speech)
             timing.save()
@@ -517,9 +553,9 @@ final class CommandController {
             self?.model.library.record(Self.item(message, outcome: reply ?? (message.isQuestion ? L("No reply") : message.sender)))
         }
         inbox.speak = { [weak self] message, done in
-            guard let self, UserDefaults.standard.object(forKey: Speaker.agentKey) as? Bool ?? true, let client,
+            guard let self, UserDefaults.standard.object(forKey: Speaker.agentKey) as? Bool ?? true, let clients,
                   let voice = Voice(for: message.spoken, language: message.language) else { return done(true) }
-            speak(client.speech(message.spoken, voice: voice), onEnd: done)
+            speak(clients.speech(message.spoken, voice: voice), onEnd: done)
         }
         pill.model.onOpen = { [weak self] message in
             guard let self else { return }
@@ -547,6 +583,20 @@ final class CommandController {
         }
         pill.model.shortcut = model.setup.shortcut.description
         return await inbox.post(message, waits: message.isQuestion || request.wait == true, timeout: message.isQuestion ? min(3600, max(5, request.timeout ?? 120)) : nil)
+    }
+
+    private func openFile(_ file: FileMatch) async throws -> (line: ResultLine, english: String) {
+        let target = await Task.detached(priority: .userInitiated) { file.destination() }.value
+        try Task.checkCancellation()
+        let name = FileMatch.display(target.url.lastPathComponent)
+        if !target.open {
+            NSWorkspace.shared.activateFileViewerSelecting([target.url])
+            return (.init(kind: .file, text: L("Shown in Finder: %@", name)), "Shown in Finder: " + name)
+        }
+        guard NSWorkspace.shared.open(target.url) else {
+            return (.init(kind: .file, text: L("Couldn't open %@", name), isFailure: true), "Couldn't open " + name)
+        }
+        return (.init(kind: .file, text: L("Opened %@", name)), "Opened " + name)
     }
 
     private func open(_ url: URL, title: String, kind: HistoryItem.Kind, _ transcript: String) {
@@ -594,6 +644,18 @@ final class CommandController {
     func answer(_ request: CLIRequest) async -> CLIReply {
         switch request.command {
         case .status: return .init(status: status)
+        case .find:
+            let text = request.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            let limit = request.limit ?? 10
+            guard !text.isEmpty, text.count <= CLIRequest.maxCommandLength, (1...50).contains(limit) else {
+                return .failure(.usage, "Give a query of up to 500 characters and a limit from 1 to 50")
+            }
+            let result = await FileSearch(text).run(limit: limit)
+            if result.files.isEmpty && result.denied { return .failure(.notAllowed, "Allow folder access") }
+            if result.files.isEmpty && !result.finished { return .failure(.timeout, "Search incomplete") }
+            var reply = CLIReply(action: "find")
+            reply.files = result.files
+            return reply
         case .say, .ask: return await post(request)
         case .run:
             let text = request.text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -630,8 +692,33 @@ final class CommandController {
     /// Like `perform`, but reports back instead of asking: an agent must never take the user's keyboard.
     private func perform(_ plan: Plan, forAgent command: String) async -> CLIReply {
         var parts: [CLIReply] = [], lines: [ResultLine] = []
-        for action in plan.actions {
-            let (reply, line) = await perform(action)
+        // Resolve choices before running any part of an agent's command.
+        var files: [Int: FileMatch] = [:]
+        for (index, action) in plan.actions.enumerated() {
+            switch action {
+            case .openApp(let name):
+                await appScan?.value
+                let matches = apps.matches(name)
+                if matches.count > 1 {
+                    return .failure(.severalMatches, "Several apps match. Use the full name of one", matches: matches.map(\.name))
+                }
+            case .findFile(let query, let type, let modified):
+                let search = FileSearch(query, type: type, modified: modified)
+                let result = await search.run()
+                guard let file = result.files.first else {
+                    if result.denied { return .failure(.notAllowed, "Allow folder access") }
+                    if !result.finished { return .failure(.timeout, "Search incomplete") }
+                    return .failure(.notFound, "No matching file: " + FileMatch.display(search.terms))
+                }
+                guard result.finished, result.files.count == 1 else {
+                    return .failure(.severalMatches, "Choose a file", matches: result.files.map(\.path))
+                }
+                files[index] = file
+            default: break
+            }
+        }
+        for (index, action) in plan.actions.enumerated() {
+            let (reply, line) = await perform(action, file: files[index])
             parts.append(reply)
             if let line { lines.append(line) }
         }
@@ -652,7 +739,7 @@ final class CommandController {
     }
 
     /// The reply is in English for the agent. The line is in the user's language, for the pill and History.
-    private func perform(_ action: Action) async -> (CLIReply, ResultLine?) {
+    private func perform(_ action: Action, file: FileMatch?) async -> (CLIReply, ResultLine?) {
         func done(_ english: String, _ value: String..., line: ResultLine, url: URL? = nil) -> (CLIReply, ResultLine?) {
             (.init(message: Localizer.fill(english, value), action: line.kind.rawValue, url: url?.absoluteString), line)
         }
@@ -696,7 +783,11 @@ final class CommandController {
             case .failed where player != nil && !MediaControl.isAllowed: failed(.setup, "To control \(player!.name), the user must allow Vox under Accessibility in System Settings")
             case .failed: failed(.failed, "Couldn't control the player")
             }
-        case .findFile: return failed(.notAvailable, "Vox can't open files yet")
+        case .findFile:
+            guard let file else { return failed(.notFound, "No matching file") }
+            guard let outcome = try? await openFile(file) else { return failed(.dismissed, "Cancelled") }
+            if outcome.line.isFailure { return failed(.failed, outcome.english) }
+            return (.init(message: outcome.english, action: "file"), outcome.line)
         case .startFocus: return failed(.notAvailable, "Vox can't start focus sessions yet")
         }
     }

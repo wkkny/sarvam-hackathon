@@ -5,7 +5,7 @@ public struct SarvamClient: Sendable {
     static let base = URL(string: "https://api.sarvam.ai")!
 
     let key: String
-    let session: URLSession
+    public let session: URLSession
 
     public init(key: String) {
         self.key = key

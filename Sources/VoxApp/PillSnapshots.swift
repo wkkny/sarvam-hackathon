@@ -176,6 +176,7 @@ enum PillSnapshots {
             }
             let trigger = TalkTrigger()
             let model = AppModel(library: library, setup: ShortcutSetup(trigger: trigger, for: .command), dictation: ShortcutSetup(trigger: trigger, for: .dictation), pill: PillModel(), hasKey: !isEmpty, micStatus: isEmpty ? .notDetermined : .authorized)
+            model.hasElevenLabsKey = !isEmpty
             model.macOSUsesFn = isEmpty
             // One window for every page, as in the app, so anything that moves between pages shows up here.
             let window = MainWindow.make(model)

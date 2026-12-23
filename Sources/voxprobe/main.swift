@@ -17,7 +17,9 @@ let words = (ProcessInfo.processInfo.environment["VOX_WORDS"] ?? "").split(separ
 // VOX_LANGUAGE=tamil sets the language of answers.
 let language = ProcessInfo.processInfo.environment["VOX_LANGUAGE"].flatMap(AnswerLanguage.init) ?? .spoken
 let book = WordBook(words)
-let transcriber = Transcriber(client: client, keyterms: Keyterms.list(for: .scan(), words: words))
+// ELEVENLABS_API_KEY=... listens with ElevenLabs instead.
+let elevenLabs = ProcessInfo.processInfo.environment["ELEVENLABS_API_KEY"].map { ElevenLabsClient(key: $0.trimmingCharacters(in: .whitespacesAndNewlines)) }
+let transcriber = Transcriber(service: elevenLabs ?? client, keyterms: Keyterms.list(for: .scan(), words: words))
 let clock = ContinuousClock()
 func ms(_ duration: Duration) -> Int { Int(duration / .milliseconds(1)) }
 

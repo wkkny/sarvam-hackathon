@@ -3,7 +3,7 @@ import Observation
 import VoxCore
 
 struct HistoryItem: Codable, Identifiable {
-    enum Kind: String, Codable { case web, site, app, answer, later, word, media, dictation, agent, unknown }
+    enum Kind: String, Codable { case web, site, app, file, answer, later, word, media, dictation, agent, unknown }
     var id = UUID()
     var date = Date.now
     /// What the user said, or an agent's message.

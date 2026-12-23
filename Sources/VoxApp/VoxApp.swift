@@ -27,7 +27,7 @@ struct VoxApp: App {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let trigger = TalkTrigger {
-        FileManager.default.fileExists(atPath: Library.standardFile.path) || KeyStore.load() != nil
+        FileManager.default.fileExists(atPath: Library.standardFile.path) || KeyStore.sarvam.load() != nil
     }
     private(set) lazy var setup = ShortcutSetup(trigger: trigger, for: .command)
     private(set) lazy var dictation = ShortcutSetup(trigger: trigger, for: .dictation)
@@ -56,7 +56,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         #endif
         let pill = PillPanel()
-        let model = AppModel(library: Library(), setup: setup, dictation: dictation, pill: pill.model, hasKey: KeyStore.load() != nil,
+        let model = AppModel(library: Library(), setup: setup, dictation: dictation, pill: pill.model, hasKey: KeyStore.sarvam.load() != nil,
                              micStatus: AVCaptureDevice.authorizationStatus(for: .audio))
         let window = MainWindow(model: model)
         let controller = CommandController(trigger: trigger, pill: pill, model: model) { window.show(.settings) }
