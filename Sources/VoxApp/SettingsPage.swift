@@ -32,7 +32,7 @@ struct SettingsPage: View {
                 Dropdown(name: L("App language"), options: AnswerLanguage.allCases.map { ($0, $0 == .spoken ? L("Same as this Mac") : $0.title) },
                          selection: Binding(get: { Localizer.shared.choice }, set: { Localizer.shared.choose($0) }))
             }
-            ControlRow(name: L("Answer language"), detail: L("Auto-detect uses the language you speak.")) {
+            ControlRow(name: L("Answer language"), detail: L("Questions in English get English answers.")) {
                 Dropdown(name: L("Answer language"), options: AnswerLanguage.allCases.map { ($0, $0 == .spoken ? L("Auto-detect") : $0.title) }, selection: $language)
             }
             ControlRow(name: L("Speak answers"), detail: L("When you ask out loud.")) {

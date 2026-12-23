@@ -52,7 +52,7 @@ struct HomePage: View {
         case .listening: L("Listening")
         case .live(let text): text
         case .result(_, let title, _): title
-        case .summary(let lines, _): lines.first?.text
+        case .summary(let lines, _): lines.map { $0.label ?? $0.text }.joined(separator: " · ")
         default: nil
         }
     }

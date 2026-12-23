@@ -6,6 +6,7 @@ import VoxCore
 enum PillSnapshots {
     static func write(to folder: URL) {
         let choices = ["Google Chrome", "Google Drive", "Google Docs"].map { Choice(title: $0, detail: "App") {} }
+        func app(_ name: String) -> ResultLine { .opened(.init(name: name, url: URL(filePath: "/System/Applications/\(name).app"))) }
         let states: [(String, PillState)] = [
             ("1-listening", .listening(isReady: true)), ("2-live", .live("YouTube pe Arijit ke gaane laga do")),
             ("3-long", .live("Mujhe kal shaam wali meeting ke notes chahiye aur uske baad wala budget sheet bhi kholo please, jo maine Priya ke saath banaya tha")),
@@ -13,8 +14,11 @@ enum PillSnapshots {
             ("5-answer", .answer("रिकर्शन एक ऐसी तकनीक है जिसमें कोई फंक्शन खुद को ही कॉल करता है, जब तक कोई बेस केस न आ जाए।", to: "Recursion kya hota hai?")),
             ("6-choices", .choices("Which app?", choices)), ("7-offer", .offer("No app called Instagram", Choice(title: "Search the web") {})),
             ("8-failure", .failure("Didn't catch that")), ("9-app", .result(.app, "Opened Slack", .milliseconds(148))),
-            ("12-several", .summary([.init(kind: .app, text: "Opened WhatsApp, Discord and Notes"), .init(kind: .site, text: "Searched YouTube"), .init(kind: .app, text: "No app called Instagram", isFailure: true)], .milliseconds(212))),
-            ("13-with-answer", .summary([.init(kind: .app, text: "Opened Calculator"), .init(kind: .answer, text: "Recursion ek technique hai jismein function khud ko call karta hai.")], .milliseconds(301))),
+            ("12-several", .summary([app("Notes"), app("Calculator")], .milliseconds(212))),
+            ("13-with-answer", .summary([app("Calculator"), .init(kind: .answer, text: "Recursion ek technique hai jismein function khud ko call karta hai.")], .milliseconds(301))),
+            ("14-mixed", .summary([app("Notes"), .searched(.youtube, "Arijit Singh"), .init(kind: .later, text: "Saved for later", label: "Book the train tickets for Diwali before the prices go up"), .init(kind: .web, text: "Searched the web", label: "weather"), app("Mail")], .milliseconds(240))),
+            ("15-one-failed", .summary([app("Notes"), .init(kind: .app, text: L("No app called %@", "Instagram"), isFailure: true)], .milliseconds(198))),
+            ("16-two-answers", .summary([.init(kind: .answer, text: "2 + 2 is 4."), .init(kind: .answer, text: "The capital of Assam is Dispur.")], .milliseconds(260))),
             ("10-later", .result(.later, "Saved for later", .milliseconds(274))), ("11-web", .result(.web, "Searched the web", .milliseconds(291))),
         ]
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

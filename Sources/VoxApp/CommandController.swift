@@ -286,7 +286,8 @@ final class CommandController {
 
     /// Runs several actions in the order they were said, then reports on all of them together.
     private func perform(_ plan: Plan, transcript: String) {
-        var lines: [ResultLine] = [], opened: [String] = [], unclear: [[InstalledApp]] = [], answers: [(text: String, language: String?)] = []
+        // An app the user still has to pick holds its place with nil.
+        var lines: [ResultLine?] = [], opened: [String] = [], unclear: [(line: Int, matches: [InstalledApp])] = [], answers: [(text: String, language: String?)] = []
         for action in plan.actions {
             switch action {
             case .openApp(let name):
@@ -296,7 +297,10 @@ final class CommandController {
                 case 1:
                     open(matches[0])
                     opened.append(matches[0].name)
-                default: unclear.append(matches)
+                    lines.append(.opened(matches[0]))
+                default:
+                    unclear.append((lines.count, matches))
+                    lines.append(nil)
                 }
             case .answer(let text, let language): answers.append((text, language))
             default: lines.append(carryOut(action))
@@ -306,10 +310,11 @@ final class CommandController {
         if plan.missed > 0 { lines.append(.init(kind: .unknown, text: L("Some of that was left out"), isFailure: true)) }
 
         func finish() {
-            var all = lines
-            if !opened.isEmpty { all.insert(.init(kind: .app, text: L("Opened %@", Localizer.shared.list(opened))), at: 0) }
-            all += answers.map { .init(kind: .answer, text: $0.text) }
-            record(transcript, all.first { !$0.isFailure }?.kind ?? .unknown, all.map(\.text).joined(separator: " · "))
+            let all = lines.compactMap(\.self) + answers.map { .init(kind: .answer, text: $0.text) }
+            // History names all the apps in one phrase.
+            var outcome = all.filter { $0.kind != .app || $0.isFailure }.map(\.text)
+            if !opened.isEmpty { outcome.insert(L("Opened %@", Localizer.shared.list(opened)), at: 0) }
+            record(transcript, all.first { !$0.isFailure }?.kind ?? .unknown, outcome.joined(separator: " · "))
             pill.show(.summary(all, elapsed))
             let speech = answers.map(\.text).joined(separator: " ")
             if !speakAnswer(speech, language: answers.first?.language) { timing.save() }
@@ -317,11 +322,12 @@ final class CommandController {
         /// Everything clear is done. Ask about the rest one at a time.
         func askNext() {
             guard !unclear.isEmpty else { return finish() }
-            let matches = unclear.removeFirst()
+            let (line, matches) = unclear.removeFirst()
             pill.show(.choices(L("Which app?"), matches.map { app in
                 Choice(title: app.name, icon: NSWorkspace.shared.icon(forFile: app.url.path)) { [weak self] in
                     self?.open(app)
                     opened.append(app.name)
+                    lines[line] = .opened(app)
                     askNext()
                 }
             }))
@@ -331,18 +337,18 @@ final class CommandController {
 
     /// Any action except opening an app or answering, which can need more from the user or the pill.
     private func carryOut(_ action: Action) -> ResultLine {
-        func search(_ url: URL, _ kind: HistoryItem.Kind, _ title: String) -> ResultLine {
-            NSWorkspace.shared.open(url) ? .init(kind: kind, text: title) : .init(kind: kind, text: L("Couldn't open the browser"), isFailure: true)
+        func search(_ url: URL, _ line: ResultLine) -> ResultLine {
+            NSWorkspace.shared.open(url) ? line : .init(kind: line.kind, text: L("Couldn't open the browser"), isFailure: true)
         }
         switch action {
-        case .webSearch(let query): return search(SearchURL.web(query), .web, L("Searched the web"))
-        case .siteSearch(let site, let query): return search(SearchURL.site(site, query), .site, L("Searched %@", site.name))
+        case .webSearch(let query): return search(SearchURL.web(query), .init(kind: .web, text: L("Searched the web"), label: query))
+        case .siteSearch(let site, let query): return search(SearchURL.site(site, query), .searched(site, query))
         case .rememberWord(let word):
             model.library.add(word)
-            return .init(kind: .word, text: L("Remembered %@", word.text))
+            return .init(kind: .word, text: L("Remembered %@", word.text), label: word.text)
         case .saveForLater(let item):
             model.library.saveForLater(item)
-            return .init(kind: .later, text: L("Saved for later"))
+            return .init(kind: .later, text: L("Saved for later"), label: item)
         case .findFile: return .init(kind: .unknown, text: L("Opening files is coming next"), isFailure: true)
         case .startFocus: return .init(kind: .unknown, text: L("Focus sessions are coming soon"), isFailure: true)
         case .openApp, .answer: return .init(kind: .unknown, text: "", isFailure: true)
@@ -578,17 +584,17 @@ final class CommandController {
 
     /// The reply is in English for the agent. The line is in the user's language, for the pill and History.
     private func perform(_ action: Action) async -> (CLIReply, ResultLine?) {
-        func done(_ kind: HistoryItem.Kind, _ english: String, _ value: String..., url: URL? = nil) -> (CLIReply, ResultLine?) {
-            (.init(message: Localizer.fill(english, value), action: kind.rawValue, url: url?.absoluteString), .init(kind: kind, text: Localizer.shared.text(english, value)))
+        func done(_ english: String, _ value: String..., line: ResultLine, url: URL? = nil) -> (CLIReply, ResultLine?) {
+            (.init(message: Localizer.fill(english, value), action: line.kind.rawValue, url: url?.absoluteString), line)
         }
         func failed(_ code: CLIErrorCode, _ message: String, matches: [String]? = nil) -> (CLIReply, ResultLine?) { (.failure(code, message, matches: matches), nil) }
-        func open(_ url: URL, _ kind: HistoryItem.Kind, _ english: String, _ value: String...) -> (CLIReply, ResultLine?) {
-            guard NSWorkspace.shared.open(url) else { return failed(.failed, "Couldn't open the browser") }
-            return value.first.map { done(kind, english, $0, url: url) } ?? done(kind, english, url: url)
-        }
         switch action {
-        case .webSearch(let query): return open(SearchURL.web(query), .web, "Searched the web")
-        case .siteSearch(let site, let query): return open(SearchURL.site(site, query), .site, "Searched %@", site.name)
+        case .webSearch(let query):
+            let url = SearchURL.web(query), line = carryOut(action)
+            return line.isFailure ? failed(.failed, "Couldn't open the browser") : done("Searched the web", line: line, url: url)
+        case .siteSearch(let site, let query):
+            let url = SearchURL.site(site, query), line = carryOut(action)
+            return line.isFailure ? failed(.failed, "Couldn't open the browser") : done("Searched %@", site.name, line: line, url: url)
         case .openApp(let name):
             await appScan?.value
             let matches = apps.matches(name)
@@ -596,18 +602,14 @@ final class CommandController {
             guard matches.count == 1 else { return failed(.severalMatches, "Several apps match. Use the full name of one", matches: matches.map(\.name)) }
             do {
                 _ = try await NSWorkspace.shared.openApplication(at: app.url, configuration: .init())
-                return done(.app, "Opened %@", app.name)
+                return done("Opened %@", app.name, line: .opened(app))
             } catch {
                 return failed(.failed, "Couldn't open \(app.name)")
             }
         case .answer(let text, let language):
             return (.init(message: text, action: HistoryItem.Kind.answer.rawValue, language: language), .init(kind: .answer, text: text))
-        case .rememberWord(let word):
-            model.library.add(word)
-            return done(.word, "Remembered %@", word.text)
-        case .saveForLater(let item):
-            model.library.saveForLater(item)
-            return done(.later, "Saved for later")
+        case .rememberWord(let word): return done("Remembered %@", word.text, line: carryOut(action))
+        case .saveForLater: return done("Saved for later", line: carryOut(action))
         case .findFile: return failed(.notAvailable, "Vox can't open files yet")
         case .startFocus: return failed(.notAvailable, "Vox can't start focus sessions yet")
         }

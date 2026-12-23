@@ -50,6 +50,27 @@ public enum AnswerLanguage: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
+    /// The language to answer this command in. English gets English, whatever language is chosen.
+    /// Decided here because the model, offered both, answered some Hinglish in English.
+    func answering(_ command: String) -> AnswerLanguage {
+        self != .spoken && Self.isEnglish(command) ? .english : self
+    }
+
+    /// Whether a command is all English. Hinglish is caught by its small words, so names and foods do not matter.
+    static func isEnglish(_ text: String) -> Bool {
+        let letters = text.unicodeScalars.filter(\.properties.isAlphabetic)
+        guard !letters.isEmpty, letters.allSatisfy({ $0.value < 0x250 }) else { return false }
+        return hindiWords.isDisjoint(with: text.lowercased().split { !$0.isLetter }.map(String.init))
+    }
+
+    /// Common Hindi words in English letters. None is also an everyday English word.
+    private static let hindiWords = Set("""
+        kya kyu kyun kyon kaise kaisa kaisi kab kahan kaun kaunsa kaunsi kitna kitne kitni hai hain hota hoti hote tha \
+        ka ki ke ko se mein aur batao bata bataiye bataao samjhao samjha kholo khol kholke chalao chala chalu karo kar \
+        karna karke karta karti raha rahe rahi mujhe mera meri mere aap aapka tum tumhara yaad dilana dilao baad matlab \
+        nahi nahin wala wali wale liye lagao laga dikhao dikha bolo dhoondo dhundo yeh woh aaj abhi accha acha ahe
+        """.split(separator: " ").map(String.init))
+
     private var name: String {
         switch self {
         case .spoken: "the user's language"

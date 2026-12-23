@@ -31,15 +31,15 @@ struct PillView: View {
     }
 
     private var pill: some View {
-        HStack(alignment: isTall ? .top : .center, spacing: 6) {
+        HStack(alignment: isTall || isSummary ? .top : .center, spacing: 6) {
             content
                 .id(model.state.kind)
                 .transition(.opacity.animation(.easeOut(duration: 0.12)))
-            closeButton
+            closeButton.padding(.top, isSummary ? 3 : 0)
         }
-        .padding(.leading, isTall ? 12 : hasBadge ? 9 : 16)
+        .padding(.leading, isTall ? 12 : isSummary ? 7 : hasBadge ? 9 : 16)
         .padding(.trailing, 10)
-        .padding(.vertical, isTall ? 12 : 0)
+        .padding(.vertical, isTall ? 12 : isSummary ? 7 : 0)
         .frame(minHeight: 44)
         .foregroundStyle(.white)
         .background(.black)
@@ -66,9 +66,13 @@ struct PillView: View {
 
     private var isTall: Bool {
         switch model.state {
-        case .choices, .answer, .agent, .summary: true
+        case .choices, .answer, .agent: true
         default: false
         }
+    }
+
+    private var isSummary: Bool {
+        if case .summary = model.state { true } else { false }
     }
 
     @ViewBuilder private var content: some View {
@@ -86,23 +90,7 @@ struct PillView: View {
                 }
             }
             .font(Typeface.sans.font(15)).lineLimit(1).fixedSize()
-        case .summary(let lines, let elapsed):
-            VStack(alignment: .leading, spacing: 8) {
-                ForEach(Array(lines.enumerated()), id: \.offset) { index, line in
-                    HStack(alignment: .top, spacing: 10) {
-                        Badge(icon: line.isFailure ? "exclamationmark" : line.kind == .answer && model.isSpeaking ? "speaker.wave.2.fill" : line.kind.icon,
-                              color: line.isFailure ? .pillError : line.kind.pillColor)
-                        Text(line.text).font(Typeface.sans.font(15, weight: line.kind == .answer ? 400 : 500)).lineSpacing(3)
-                            .fixedSize(horizontal: false, vertical: true).padding(.top, 3)
-                        Spacer(minLength: 0)
-                        if index == 0, let elapsed {
-                            Text("\(elapsed / .seconds(1), format: .number.precision(.fractionLength(2))) s").font(Typeface.sans.font(15))
-                                .foregroundStyle(Color.pillQuiet).monospacedDigit().padding(.top, 3)
-                        }
-                    }
-                }
-            }
-            .frame(width: 340, alignment: .leading)
+        case .summary(let lines, let elapsed): summary(lines, elapsed)
         case .answer(let text, let question):
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 10) {
@@ -136,6 +124,41 @@ struct PillView: View {
             }
             .fixedSize()
         }
+    }
+
+    /// A chip for each thing done, in the order they were said, with any answer below.
+    private func summary(_ lines: [ResultLine], _ elapsed: Duration?) -> some View {
+        let chips = lines.filter { $0.kind != .answer }, answers = lines.filter { $0.kind == .answer }
+        return VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .top, spacing: 8) {
+                if chips.isEmpty {
+                    Badge(icon: model.isSpeaking ? "speaker.wave.2.fill" : HistoryItem.Kind.answer.icon, color: HistoryItem.Kind.answer.pillColor).padding(2)
+                } else {
+                    ChipFlow(maxWidth: 300) {
+                        ForEach(Array(chips.enumerated()), id: \.offset) { Chip(line: $1) }
+                    }
+                }
+                if !answers.isEmpty { Spacer(minLength: 0) }
+                if elapsed != nil || !answers.isEmpty {
+                    HStack(spacing: 8) {
+                        if model.isSpeaking, !chips.isEmpty, !answers.isEmpty {
+                            Image(systemName: "speaker.wave.2.fill").font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(HistoryItem.Kind.answer.pillColor).accessibilityHidden(true)
+                        }
+                        if let elapsed {
+                            Text("\(elapsed / .seconds(1), format: .number.precision(.fractionLength(2))) s").font(Typeface.sans.font(15))
+                                .foregroundStyle(Color.pillQuiet).monospacedDigit().lineLimit(1)
+                        }
+                    }
+                    .fixedSize().frame(height: 30)
+                }
+            }
+            ForEach(Array(answers.enumerated()), id: \.offset) { _, answer in
+                Text(answer.text).font(Typeface.sans.font(15)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 6)
+            }
+        }
+        .frame(width: answers.isEmpty ? nil : 370, alignment: .leading).padding(.bottom, answers.isEmpty ? 0 : 6)
     }
 
     private func agent(_ message: AgentMessage) -> some View {
@@ -308,5 +331,53 @@ private struct Badge: View {
     var body: some View {
         Image(systemName: icon).font(.system(size: 12, weight: .semibold)).foregroundStyle(.black)
             .frame(width: 26, height: 26).background(color, in: .circle).accessibilityHidden(true)
+    }
+}
+
+/// One thing a command did: the app's own icon or a coloured dot, and a few words.
+private struct Chip: View {
+    let line: ResultLine
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if let icon = line.icon {
+                Image(nsImage: icon).resizable().frame(width: 22, height: 22)
+            } else {
+                Image(systemName: line.isFailure ? "exclamationmark" : line.kind.icon).font(.system(size: 10, weight: .semibold)).foregroundStyle(.black)
+                    .frame(width: 20, height: 20).background(line.isFailure ? Color.pillError : line.kind.pillColor, in: .circle).padding(1)
+            }
+            Text(line.label ?? line.text).font(Typeface.sans.font(14, weight: 500)).lineLimit(1).truncationMode(.tail)
+                .foregroundStyle(line.isFailure ? Color(nsColor: .init(hex: 0xFFB3B5)) : .white)
+        }
+        .padding(.leading, 4).padding(.trailing, 11).frame(height: 30)
+        .background(Color(nsColor: .init(hex: line.isFailure ? 0x3A1517 : 0x242424)), in: .capsule)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([line.text, line.label].compactMap(\.self).joined(separator: ", "))
+    }
+}
+
+/// Puts chips side by side and starts a new row when one does not fit. Only as wide as its widest row.
+private struct ChipFlow: Layout {
+    let maxWidth: Double
+    private let gap = 6.0
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        frames(subviews).reduce(CGRect.zero) { $0.union($1) }.size
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (view, frame) in zip(subviews, frames(subviews)) {
+            view.place(at: .init(x: bounds.minX + frame.minX, y: bounds.minY + frame.minY), proposal: .init(frame.size))
+        }
+    }
+
+    private func frames(_ subviews: Subviews) -> [CGRect] {
+        var x = 0.0, y = 0.0
+        return subviews.map { view in
+            let ideal = view.sizeThatFits(.unspecified), width = min(ideal.width, maxWidth)
+            if x > 0, x + width > maxWidth { (x, y) = (0, y + ideal.height + gap) }
+            defer { x += width + gap }
+            return .init(x: x, y: y, width: width, height: ideal.height)
+        }
     }
 }

@@ -38,6 +38,7 @@ public struct Router: Sendable {
     }
 
     private func ask(_ command: String) async throws -> Plan {
+        let language = language.answering(command)
         let data = try await client.postJSON("v2/chat/completions", [
             "model": "sarvam-105b-conversations",
             "temperature": 0,

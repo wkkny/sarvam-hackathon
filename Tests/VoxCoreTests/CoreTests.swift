@@ -167,6 +167,13 @@ func leavesOtherCommandsAlone(command: String) {
     }
     #expect(try instruction(.spoken).contains("in the user's language"))
     #expect(try instruction(.tamil).contains("answer_in_tamil"))
+    for english in ["What is 2+2?", "What is biryani made of", "What does jugaad mean", "open Notes and tell me the capital of Kerala", "Who wrote the Mahabharata", "Hi there"] {
+        #expect(AnswerLanguage.hinglish.answering(english) == .english, "\(english)")
+    }
+    for other in ["API kya hai", "Capital batao Karnataka ka", "what is recursion samjhao", "रिकर्शन क्या है", "API என்றால் என்ன", "2+2"] {
+        #expect(AnswerLanguage.tamil.answering(other) == .tamil, "\(other)")
+    }
+    #expect(AnswerLanguage.spoken.answering("What is an API") == .spoken)
     #expect(try Router.parse(reply("answer_in_tamil", #"{"text":"வணக்கம்"}"#)) .actions == [.answer(text: "வணக்கம்", language: "ta-IN")])
     #expect(try !instruction(.english).contains("in the user's language"))
 }

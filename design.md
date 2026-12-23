@@ -69,9 +69,10 @@ The pill is black with white text in every theme. A dot shows what Vox did, so a
 | Teal | `#3FC9C0` | Searched the web, or offers to |
 | Marigold | `#FFC247` | Answered |
 | Violet | `#B79BFF` | Saved for later, or remembered a word |
+| Orange | `#FF9457` | A message from an agent |
 | Red | `#FF6166` | Error |
 
-Planned: orange `#FF9457` for agents and green `#7FD66B` for focus. The last seconds of recording are amber, `#FFB224`.
+Planned: green `#7FD66B` for focus. The last seconds of recording are amber, `#FFB224`.
 
 ## Layout
 
@@ -92,8 +93,9 @@ Planned: orange `#FF9457` for agents and green `#7FD66B` for focus. The last sec
 - Main actions use words: Run, Add, Save, Done.
 - An icon without a visible name needs a tooltip and an accessibility label.
 - In the window, icons use `quiet`, or `accent` where the colour table says so. No tiles behind them.
-- In the pill, icons are black, size 12, on a 26-wide coloured dot.
-- An agent's pill will show the icon of its installed app, such as Claude or ChatGPT. Never bundle those icons. Without one, use the orange dot.
+- In the pill, icons are black, size 12, on a 26-wide coloured dot. In a chip they are size 10 on a 20-wide dot.
+- A chip for an app shows that app's own icon, 22 wide, read from the Mac.
+- An agent's pill shows the icon of its installed app, such as Claude or ChatGPT. Never bundle those icons. Without one, use the orange dot.
 
 ## Controls
 
@@ -114,18 +116,36 @@ Buttons are 28 high, or 36 beside a field. Corners are 6, or 8 around a group.
 
 ## The pill
 
-- One black pill that grows and shrinks to fit: listening, live words, result, answer, choices, error.
+- One black pill that grows and shrinks to fit: listening, live words, result, chips, answer, choices, agent message, error.
 - It sits at the bottom, top, left or right, and grows from that edge.
-- Its shape is what people recognise, so nothing else in Vox is pill-shaped, except the button inside it and switches.
-- An answer shows the question above it.
+- Its shape is what people recognise, so nothing else in Vox is pill-shaped, except the button and chips inside it, and switches.
+- An answer shows the question above it. While it is read aloud, its icon becomes a speaker.
 - It has a thin outline and a soft shadow, because it floats over other apps.
-- It always has a close button. Esc also closes it, in every state.
+- It always has a close button. Esc also closes it, except while an agent's question waits.
 - An offer, such as searching the web, shows its key on the button: "Enter ↵". Enter accepts it, and any other key dismisses it.
 - With Reduce Motion on, it fades instead of growing, and the waveform stops moving on its own.
 
+### Chips: several things at once
+
+One command can do up to five things. The pill then shows a chip for each, in the order they were said, so a wrong or missing part is easy to spot.
+
+- A chip is 30 high, `#242424`, with an icon and a few words: the app's name, what was searched ("Arijit Singh · YouTube"), or what was saved. No verbs. The icon says what was done.
+- A part that failed is a dark red chip, `#3A1517` with `#FFB3B5` text, that says why: "No app called Instagram".
+- Chips wrap onto new rows at 300 wide. Longer text ends in "…". The time and close button stay on the first row.
+- An answer goes below the chips as plain text. A marigold speaker shows by the time while it is read aloud.
+- One action alone keeps the normal result with its dot. No chip.
+- VoiceOver reads the full sentence, such as "Opened Notes".
+
+### Messages from agents
+
+- The agent's icon and name come first, in grey, then its message in white. A question says "Claude asks" and shows the keys to hold to reply.
+- "Read more" grows the pill to 420 wide and shows the details, which scroll. "Open in Vox" shows them on a full page.
+- A message leaves by itself. A question stays until it is answered, dismissed or times out, and Esc does not close it, because other apps need that key.
+- An agent's message never covers what the user is doing. It waits its turn.
+
 ## Language
 
-- **Answer language** sets the language Vox answers in. The default, Auto-detect, uses the language the user spoke.
+- **Answer language** sets the language Vox answers in. The default, Auto-detect, uses the language the user spoke. A question in English always gets an English answer.
 - The list shows each language in its own script, so people can find theirs.
 - **App language** sets the text of the window, pill and menu. It follows the Mac's language by default and changes at once.
 - Every string on screen goes through `L("…")`, with its translations in `Resources/Languages`. A test fails if a language is missing one.
