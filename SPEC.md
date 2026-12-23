@@ -44,6 +44,7 @@ Vox is a Mac app that lives in the Dock and the menu bar. Hold a shortcut, say w
 | 19 | `SKILL.md` for agents |
 | 20 | First-run setup |
 | 21 | Settings for shortcut, language and voice |
+| 22 | Pause, resume and skip whatever is playing |
 
 **Cut order if behind:** 15, 21, 14. **Protect:** 1–9 and 16.
 
@@ -273,7 +274,11 @@ Every command goes to `sarvam-105b-conversations`. There are no phrase rules on 
   - Up to five, run in the order spoken. The pill shows a chip for each one, with the app's icon or a coloured dot, and failures in red. Any answer goes below the chips and is spoken.
   - Parts that make no sense, or go over five, are left out and the user is told. If a name matches several apps, run the rest first, then ask.
   - Allowing this did not slow down single commands (23 Dec): most still took 115 to 150 ms. All 15 single commands tested stayed single, including "bread and butter recipe" and "Arijit aur Shreya ke gaane". All 11 with several parts were split.
-  - **Known problem:** when one part is a question, the model sometimes drops it without saying so, or turns it into a web search. "Calculator kholo aur batao 2+2 kya hai" only opened Calculator.
+  - **An app and a question**, such as "Slack kholo aur batao recursion kya hai", needs two things in the request. The prompt must name the answer tool exactly, such as `answer_in_tamil`, and one worked example must show a command with both calls. Without them the question was often dropped. On 12 new commands in each of Hinglish, Hindi and Tamil, 35 of 36 were answered, up from 26, and single commands took no longer (24 Dec).
+  - The example answer must be in the chosen language, so there is one for each in `AnswerLanguage`.
+  - **Known problem:** a sum after opening an app is still sometimes dropped without saying so, such as "Terminal khol aur bata 15 times 12 kitna hota hai".
+- **Media:** `control_media` pauses, resumes or skips whatever is playing in any app or browser tab. "Kesariya chala do" names a song, so it searches YouTube instead. The request needs an example of each, or the model mixes up resuming, skipping and finding a song. With them, 39 commands were right in each of four answer languages (24 Dec).
+  - It uses the private `MRMediaRemoteSendCommand`, because the public ways need the Accessibility permission. A macOS update could remove it, and the App Store does not allow it. macOS does not say whether anything was playing, so Vox shows "Paused" either way.
 - **Incomplete replies:** Sarvam sometimes returns a tool call without its arguments. Ask once more before giving up.
 - A plain text reply is invalid and is never shown or spoken. In testing, the LLM replied "I've saved a reminder" without calling the tool.
 - The prompt must say: always call a tool; most commands need exactly one; call one for each separate thing the user asks for, in order; "and" inside one search or question does not split it; never say something is done, saved or opened; anything live is `web_search`, even if details are missing; never ask a follow-up question.

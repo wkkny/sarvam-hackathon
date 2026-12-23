@@ -97,6 +97,7 @@ extension HistoryItem.Kind {
         case .answer: "text.bubble"
         case .later: "bookmark"
         case .word: "character.book.closed"
+        case .media: "playpause.fill"
         case .agent: "terminal"
         case .unknown: "questionmark.circle"
         }
@@ -105,7 +106,7 @@ extension HistoryItem.Kind {
     var pillColor: Color {
         switch self {
         case .site: Color(nsColor: .init(hex: 0xFF7A9A))
-        case .app: Color(nsColor: .init(hex: 0x6EA8FF))
+        case .app, .media: Color(nsColor: .init(hex: 0x6EA8FF))
         case .web: Color(nsColor: .init(hex: 0x3FC9C0))
         case .answer: Color(nsColor: .init(hex: 0xFFC247))
         case .later, .word: Color(nsColor: .init(hex: 0xB79BFF))

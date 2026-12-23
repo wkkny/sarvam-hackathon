@@ -10,6 +10,8 @@ private func reply(_ name: String, _ arguments: String) throws -> Data {
 @Test func parsesToolCalls() throws {
     #expect(try Router.parse(reply("site_search", #"{ "site": "youtube", "query": "Arijit ke gaane" }"#)).actions == [.siteSearch(.youtube, query: "Arijit ke gaane")])
     #expect(try Router.parse(reply("find_file", #"{"query":"resume","type":"pdf","modified":"yesterday"}"#)).actions == [.findFile(query: "resume", type: "pdf", modified: "yesterday")])
+    #expect(try Router.parse(reply("control_media", #"{"command":"pause"}"#)).actions == [.media(.pause)])
+    #expect(throws: VoxError.invalidReply) { try Router.parse(reply("control_media", #"{"command":"explode"}"#)) }
     #expect(try Router.parse(reply("start_focus", #"{"goal":"assignment","minutes":25}"#)).actions == [.startFocus(goal: "assignment", minutes: 25)])
 }
 

@@ -14,6 +14,12 @@ public enum Site: String, Sendable, CaseIterable, Codable {
     }
 }
 
+/// Something to do with whatever is already playing.
+public enum MediaCommand: String, Sendable, CaseIterable {
+    /// Not "play": the model then used it for songs asked for by name.
+    case resume = "play_or_resume", pause, next, previous
+}
+
 public enum Action: Equatable, Sendable {
     case webSearch(query: String)
     case siteSearch(Site, query: String)
@@ -22,6 +28,7 @@ public enum Action: Equatable, Sendable {
     case startFocus(goal: String?, minutes: Int)
     case saveForLater(String)
     case rememberWord(Word)
+    case media(MediaCommand)
     case answer(text: String, language: String?)
 
     /// Nil if the tool is unknown or a required argument is missing, so nothing runs on a half-valid reply.
@@ -59,6 +66,9 @@ public enum Action: Equatable, Sendable {
         case "remember_word":
             guard let word = text(args.word).flatMap({ Word($0) }) else { return nil }
             self = .rememberWord(word)
+        case "control_media":
+            guard let command = args.command.flatMap(MediaCommand.init) else { return nil }
+            self = .media(command)
         case "answer":
             guard let answer = text(args.text) else { return nil }
             self = .answer(text: answer, language: text(args.language))
@@ -77,7 +87,7 @@ public enum Action: Equatable, Sendable {
     }
 
     private struct Arguments: Decodable {
-        let query, site, name, type, modified, goal, text, language, word: String?
+        let query, site, name, type, modified, goal, text, language, word, command: String?
         let minutes: Int?
     }
 }

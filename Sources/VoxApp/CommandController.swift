@@ -349,6 +349,9 @@ final class CommandController {
         case .saveForLater(let item):
             model.library.saveForLater(item)
             return .init(kind: .later, text: L("Saved for later"), label: item)
+        case .media(let command):
+            guard MediaControl.run(command) else { return .init(kind: .media, text: L("Couldn't control the player"), isFailure: true) }
+            return .init(kind: .media, text: command.title)
         case .findFile: return .init(kind: .unknown, text: L("Opening files is coming next"), isFailure: true)
         case .startFocus: return .init(kind: .unknown, text: L("Focus sessions are coming soon"), isFailure: true)
         case .openApp, .answer: return .init(kind: .unknown, text: "", isFailure: true)
@@ -380,6 +383,11 @@ final class CommandController {
             record(transcript, .answer, text)
             pill.show(.answer(text, to: transcript))
             if !speakAnswer(text, language: language) { timing.save() }
+        case .media:
+            let elapsed = timing.mark(.action), line = carryOut(action)
+            guard !line.isFailure else { return pill.show(.failure(line.text)) }
+            record(transcript, .media, line.text)
+            finish(.result(.media, line.text, elapsed))
         case .findFile: pill.show(.hint(L("Opening files is coming next")))
         case .startFocus: pill.show(.hint(L("Focus sessions are coming soon")))
         case .rememberWord(let word):
@@ -610,6 +618,9 @@ final class CommandController {
             return (.init(message: text, action: HistoryItem.Kind.answer.rawValue, language: language), .init(kind: .answer, text: text))
         case .rememberWord(let word): return done("Remembered %@", word.text, line: carryOut(action))
         case .saveForLater: return done("Saved for later", line: carryOut(action))
+        case .media(let command):
+            let line = carryOut(action)
+            return line.isFailure ? failed(.failed, "Couldn't control the player") : done(command.englishTitle, line: line)
         case .findFile: return failed(.notAvailable, "Vox can't open files yet")
         case .startFocus: return failed(.notAvailable, "Vox can't start focus sessions yet")
         }

@@ -86,6 +86,24 @@ public enum AnswerLanguage: String, CaseIterable, Identifiable, Sendable {
 
     var instruction: String { "one or two sentences in \(name)" }
 
+    /// The answer in the worked example the model sees. It must be in this language, because the model copies it.
+    var example: String {
+        switch self {
+        case .spoken, .hinglish: "API do software ke beech baat karne ka tareeka hai."
+        case .english: "An API is a way for two programs to talk to each other."
+        case .hindi: "API दो सॉफ़्टवेयर के बीच बातचीत का तरीका है।"
+        case .bengali: "API হলো দুটি সফটওয়্যারের মধ্যে কথা বলার উপায়।"
+        case .gujarati: "API એ બે સૉફ્ટવેર વચ્ચે વાત કરવાની રીત છે."
+        case .kannada: "API ಎಂದರೆ ಎರಡು ಸಾಫ್ಟ್‌ವೇರ್‌ಗಳು ಮಾತನಾಡುವ ವಿಧಾನ."
+        case .malayalam: "രണ്ട് സോഫ്റ്റ്‌വെയറുകൾ തമ്മിൽ സംസാരിക്കാനുള്ള വഴിയാണ് API."
+        case .marathi: "API म्हणजे दोन सॉफ्टवेअरनी एकमेकांशी बोलण्याचा मार्ग."
+        case .odia: "API ହେଉଛି ଦୁଇଟି ସଫ୍ଟୱେର୍ ମଧ୍ୟରେ କଥା ହେବାର ଉପାୟ।"
+        case .punjabi: "API ਦੋ ਸਾਫਟਵੇਅਰਾਂ ਵਿਚਕਾਰ ਗੱਲ ਕਰਨ ਦਾ ਤਰੀਕਾ ਹੈ।"
+        case .tamil: "API என்பது இரண்டு மென்பொருள்கள் பேசிக்கொள்ளும் வழி."
+        case .telugu: "API అంటే రెండు సాఫ్ట్‌వేర్‌లు మాట్లాడుకునే మార్గం."
+        }
+    }
+
     /// Added to the routing prompt.
     var promptLine: String {
         self == .spoken ? "" : " The text of the \(tool) tool must always be in \(name), even when the user speaks another language. Never translate the arguments of other tools."

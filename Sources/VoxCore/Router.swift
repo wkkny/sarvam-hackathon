@@ -19,13 +19,37 @@ public struct Router: Sendable {
     }
 
     /// Tested on 23 Dec. Do not switch `tool_choice` to "required": it sometimes returned blank output.
-    static let prompt = """
+    static func prompt(answersIn language: AnswerLanguage) -> String { """
         You route voice commands on a Mac. Always call a tool. Most commands need exactly one. Only when the user \
         asks for several separate things, call one tool for each, in the order spoken: "open Mail and Notes" is two \
-        calls, and "Mail kholke batao API kya hai" is open_app and then an answer. Words like "and" or "aur" inside one search or question do not split it. You cannot do anything without a tool, \
+        calls, and "\(exampleCommand)" is open_app and then \(language.tool). Words like "and" or "aur" inside one search or question do not split it. You cannot do anything without a tool, \
         so never say something is done, saved or opened. Anything live or that changes daily is web_search, even if \
         details are missing; never ask a follow-up question.
-        """
+        """ + language.promptLine }
+
+    private static let exampleCommand = "Mail kholke batao API kya hai"
+
+    /// Worked examples. Without the first, the model often opened the app and dropped the question. Without the
+    /// others, it mixed up playing a named song, resuming and skipping.
+    private static func example(answersIn language: AnswerLanguage) throws -> [[String: Any]] {
+        func call(_ id: String, _ tool: String, _ arguments: [String: String]) throws -> [String: Any] {
+            ["id": id, "type": "function", "function": ["name": tool, "arguments": String(decoding: try JSONEncoder().encode(arguments), as: UTF8.self)]]
+        }
+        var answer = ["text": language.example]
+        if language == .spoken { answer["language"] = "hi-IN" }
+        return [
+            ["role": "user", "content": exampleCommand],
+            ["role": "assistant", "content": NSNull(), "tool_calls": [try call("1", "open_app", ["name": "Mail"]), try call("2", language.tool, answer)]],
+            ["role": "tool", "tool_call_id": "1", "content": "ok"],
+            ["role": "tool", "tool_call_id": "2", "content": "ok"],
+            ["role": "user", "content": "Kesariya chala do"],
+            ["role": "assistant", "content": NSNull(), "tool_calls": [try call("3", "site_search", ["site": "youtube", "query": "Kesariya"])]],
+            ["role": "tool", "tool_call_id": "3", "content": "ok"],
+            ["role": "user", "content": "gaana chala do"],
+            ["role": "assistant", "content": NSNull(), "tool_calls": [try call("4", "control_media", ["command": MediaCommand.resume.rawValue])]],
+            ["role": "tool", "tool_call_id": "4", "content": "ok"],
+        ]
+    }
 
     /// Sarvam sometimes returns a tool call with its arguments missing. Asking again usually works.
     public func route(_ command: String) async throws -> Plan {
@@ -47,7 +71,8 @@ public struct Router: Sendable {
             "tool_choice": "auto",
             "tools": Self.tools(answersIn: language),
             "messages": [
-                ["role": "system", "content": Self.prompt + language.promptLine],
+                ["role": "system", "content": Self.prompt(answersIn: language)],
+            ] + Self.example(answersIn: language) + [
                 ["role": "user", "content": command],
             ],
         ], timeout: 2)
@@ -97,6 +122,8 @@ public struct Router: Sendable {
             tool("find_file", "Find and open a local file. For files, 'kal' means yesterday.",
                  ["query": string, "type": string, "modified": ["type": "string", "enum": ["today", "yesterday", "any"]]], ["query"]),
             tool("start_focus", "Start a focus session", ["goal": string, "minutes": ["type": "integer"]], ["goal", "minutes"]),
+            tool("control_media", "Pause, resume or skip the music or video that is already playing. To play a named song, video or artist, use site_search on youtube instead.",
+                 ["command": ["type": "string", "enum": MediaCommand.allCases.map(\.rawValue)]], ["command"]),
             tool("save_for_later", "Save something the user wants to be reminded of later", ["text": ["type": "string", "description": "what to be reminded of"]], ["text"]),
             tool("remember_word", "Learn how to spell a name or word the user teaches you. Not for tasks or reminders.", ["word": string], ["word"]),
             tool(language.tool, "Reply to a general knowledge question that needs no live information", answer, language == .spoken ? ["language", "text"] : ["text"]),

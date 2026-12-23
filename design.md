@@ -105,12 +105,16 @@ Planned: green `#7FD66B` for focus. The last seconds of recording are amber, `#F
 | Other button | `hairline` outline, `wash` on hover |
 | Quiet button | Text or icon only, for row actions |
 | Field | 36 high, `edge` outline that turns `accent` while typing |
-| Dropdown | Looks like a field and opens the normal Mac menu. For long lists, such as languages |
+| Dropdown | Looks like a field and opens the normal Mac menu. For long lists, such as languages and microphones. A long name is cut in the middle |
 | Segments | For two to four choices, such as pill position |
 | Switch | For on or off |
 | ⋯ menu | For less common actions on one item, such as editing or deleting the key |
 
 **Keys:** always draw a shortcut as keys, one box per key, with an `edge` outline. In the statement on Home they also have a `wash` fill, and the whole line shrinks to stay on one line.
+
+**Choosing a shortcut:** the keys appear as they are held. Then the user holds them once more, to prove they work. A refusal names the keys and the reason: "Another app already uses ⌥ Space. Try another." Never blame a key the user did not choose.
+
+**Microphone:** Auto is first and is the default. A picked microphone that is unplugged stays in the list as "AirPods (not connected)", so the choice is not lost.
 
 Buttons are 28 high, or 36 beside a field. Corners are 6, or 8 around a group.
 
