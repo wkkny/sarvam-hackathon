@@ -1,0 +1,215 @@
+import SwiftUI
+
+/// One pill that grows and shrinks to fit what it is showing.
+struct PillView: View {
+    let model: PillModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack(alignment: alignment) {
+            Color.clear
+            if model.state.kind != "hidden" {
+                pill
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("panel")) } action: { model.frame = $0 }
+                    .transition(reduceMotion ? .opacity : .scale(scale: 0.6, anchor: anchor).combined(with: .opacity))
+            }
+        }
+        .padding(PillPanel.margin)
+        .coordinateSpace(.named("panel"))
+        .animation(reduceMotion ? .easeOut(duration: 0.12) : .spring(response: 0.28, dampingFraction: 0.86), value: animationKey)
+        .environment(\.colorScheme, .dark)
+    }
+
+    private var animationKey: String {
+        switch model.state {
+        case .live(let text): "voice \(text)"
+        case .listening(let isReady): "voice \(isReady)"
+        default: model.state.kind
+        }
+    }
+
+    private var pill: some View {
+        HStack(alignment: isTall ? .top : .center, spacing: 6) {
+            content
+                .id(model.state.kind)
+                .transition(.opacity.animation(.easeOut(duration: 0.12)))
+            closeButton
+        }
+        .padding(.leading, isTall ? 14 : 16)
+        .padding(.trailing, 10)
+        .padding(.vertical, isTall ? 12 : 0)
+        .frame(minHeight: 44)
+        .foregroundStyle(.white)
+        .background(.black)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color(nsColor: .init(hex: 0x2E2E2E))))
+        .shadow(color: .black.opacity(0.32), radius: 7, y: 3)
+        .contentShape(shape)
+        .onHover { model.isHovered = $0 }
+        .gesture(DragGesture(minimumDistance: 4)
+            .onChanged { _ in model.onDrag() }
+            .onEnded { model.onDrop($0.predictedEndTranslation - $0.translation) })
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Vox")
+    }
+
+    private var shape: RoundedRectangle { .init(cornerRadius: 22, style: .continuous) }
+
+    private var isTall: Bool {
+        switch model.state {
+        case .choices, .answer: true
+        default: false
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.state {
+        case .hidden: EmptyView()
+        case .listening(let isReady): voice(isReady ? "Listening" : "", dim: true)
+        case .live(let text): voice(text, dim: false)
+        case .result(let title, let elapsed):
+            HStack(spacing: 10) {
+                Image(systemName: "checkmark.circle.fill").foregroundStyle(.black, .white).font(.system(size: 17))
+                Text(title).font(Typeface.sans.font(15, weight: 500))
+                if let elapsed {
+                    Text("\(elapsed / .seconds(1), format: .number.precision(.fractionLength(2))) s")
+                        .foregroundStyle(Color(nsColor: .init(hex: 0xA1A1A1))).monospacedDigit()
+                }
+            }
+            .font(Typeface.sans.font(15)).lineLimit(1).fixedSize()
+        case .answer(let text):
+            Text(text).font(Typeface.sans.font(15)).lineSpacing(3)
+                .frame(width: 340, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 4).padding(.vertical, 2)
+        case .choices(let title, let choices): list(title, choices)
+        case .offer(let message, let choice):
+            HStack(spacing: 12) {
+                Text(message).font(Typeface.sans.font(15, weight: 500)).lineLimit(1).truncationMode(.middle)
+                Button(choice.title, action: choice.run).buttonStyle(CapsuleButton())
+            }
+            .font(Typeface.sans.font(15)).fixedSize()
+        case .hint(let message): Text(message).font(Typeface.sans.font(15, weight: 500)).fixedSize()
+        case .failure(let message):
+            Label(message, systemImage: "exclamationmark.circle.fill")
+                .labelStyle(FailureLabel()).font(Typeface.sans.font(15, weight: 500)).fixedSize()
+        }
+    }
+
+    private func voice(_ text: String, dim: Bool) -> some View {
+        HStack(spacing: 11) {
+            Waveform(level: model.level, isWorking: model.isWorking)
+            if !text.isEmpty {
+                // Long commands keep their newest words in view.
+                Text(text.count > 90 ? "…" + text.suffix(88).drop { $0 != " " }.dropFirst() : text).font(Typeface.sans.font(15, weight: 500))
+                    .foregroundStyle(dim ? Color(nsColor: .init(hex: 0xA1A1A1)) : .white)
+                    .lineLimit(2)
+                    .frame(maxWidth: 380, alignment: .leading)
+                    .fixedSize(horizontal: text.count < 46, vertical: true)
+            }
+            if let seconds = model.secondsLeft, !model.isWorking {
+                Text("\(seconds)").font(Typeface.sans.font(15, weight: 500)).monospacedDigit().foregroundStyle(Color.caution)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
+    private func list(_ title: String, _ choices: [Choice]) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title).font(Typeface.sans.font(15, weight: 500)).padding(.leading, 8).padding(.bottom, 7)
+            ForEach(Array(choices.enumerated()), id: \.element.id) { index, choice in
+                Button(action: choice.run) {
+                    HStack(spacing: 10) {
+                        Text("\(index + 1)").font(Typeface.sans.font(12, weight: 500))
+                            .frame(width: 20, height: 20).background(.white.opacity(0.17), in: .rect(cornerRadius: 6))
+                        if let icon = choice.icon { Image(nsImage: icon).resizable().frame(width: 20, height: 20) }
+                        Text(choice.title).font(Typeface.sans.font(14, weight: 500)).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 12)
+                        if let detail = choice.detail { Text(detail).foregroundStyle(Color(nsColor: .init(hex: 0xA1A1A1))) }
+                    }
+                    .font(Typeface.sans.font(14)).padding(8)
+                    .background(model.selection == index ? .white.opacity(0.12) : .clear, in: .rect(cornerRadius: 11))
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .onHover { if $0 { model.selection = index } }
+            }
+        }
+        .frame(width: 330)
+    }
+
+    private var closeButton: some View {
+        Button { model.onDismiss() } label: {
+            Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white.opacity(model.isHovered ? 0.9 : 0.5))
+                .frame(width: 24, height: 24)
+                .background(.white.opacity(model.isHovered ? 0.14 : 0), in: .circle)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Dismiss")
+        .help("Dismiss")
+    }
+
+    private var alignment: Alignment {
+        switch model.position {
+        case .bottom: .bottom
+        case .top: .top
+        case .left: .leading
+        case .right: .trailing
+        }
+    }
+
+    private var anchor: UnitPoint {
+        switch model.position {
+        case .bottom: .bottom
+        case .top: .top
+        case .left: .leading
+        case .right: .trailing
+        }
+    }
+}
+
+private func - (a: CGSize, b: CGSize) -> CGSize { .init(width: a.width - b.width, height: a.height - b.height) }
+
+private struct Waveform: View {
+    let level: Double
+    let isWorking: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: 1 / 30, paused: reduceMotion)) { context in
+            let time = context.date.timeIntervalSinceReferenceDate
+            HStack(spacing: 2.5) {
+                ForEach(0..<5, id: \.self) { bar in
+                    Capsule().frame(width: 3, height: height(bar, time))
+                }
+            }
+        }
+        .frame(width: 25, height: 20)
+        .foregroundStyle(isWorking ? Color.white.opacity(0.6) : Color.white)
+        .accessibilityHidden(true)
+    }
+
+    private func height(_ bar: Int, _ time: Double) -> Double {
+        if isWorking { return 5 + 5 * (0.5 + 0.5 * sin(time * 9 - Double(bar) * 0.9)) }
+        // Map speech, roughly -55 to -15 dB, onto the bars.
+        let loudness = min(1, max(0, (level + 55) / 40))
+        let shape = [0.55, 0.85, 1, 0.8, 0.5][bar]
+        let wobble = reduceMotion ? 1 : 0.7 + 0.3 * sin(time * (11 + Double(bar) * 2.3) + Double(bar))
+        return 4 + 15 * loudness * shape * wobble
+    }
+}
+
+private struct CapsuleButton: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.font(Typeface.sans.font(13, weight: 500)).foregroundStyle(.black)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(.white.opacity(configuration.isPressed ? 0.75 : 1), in: .capsule)
+    }
+}
+
+private struct FailureLabel: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 9) { configuration.icon.foregroundStyle(Color.caution); configuration.title }
+    }
+}

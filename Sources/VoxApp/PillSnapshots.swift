@@ -1,0 +1,117 @@
+#if DEBUG
+import SwiftUI
+import VoxCore
+
+/// Draws every pill state to PNG files: `VoxApp -renderPill <folder>`.
+enum PillSnapshots {
+    static func write(to folder: URL) {
+        let choices = ["Google Chrome", "Google Drive", "Google Docs"].map { Choice(title: $0, detail: "App") {} }
+        let states: [(String, PillState)] = [
+            ("1-listening", .listening(isReady: true)), ("2-live", .live("YouTube pe Arijit ke gaane laga do")),
+            ("3-long", .live("Mujhe kal shaam wali meeting ke notes chahiye aur uske baad wala budget sheet bhi kholo please, jo maine Priya ke saath banaya tha")),
+            ("4-result", .result("Opened YouTube", .milliseconds(312))),
+            ("5-answer", .answer("रिकर्शन एक ऐसी तकनीक है जिसमें कोई फंक्शन खुद को ही कॉल करता है, जब तक कोई बेस केस न आ जाए।")),
+            ("6-choices", .choices("Which app?", choices)), ("7-offer", .offer("No app called Instagram", Choice(title: "Search the web") {})),
+            ("8-failure", .failure("Didn't catch that")),
+        ]
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for (name, state) in states {
+            let model = PillModel()
+            model.level = -22
+            model.state = state
+            let renderer = ImageRenderer(content: PillView(model: model).frame(width: 520, height: 230).background(Color(white: 0.85)))
+            renderer.scale = 2
+            guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
+                  let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { continue }
+            try? png.write(to: folder.appending(path: "\(name).png"))
+        }
+    }
+
+    /// Draws the window at each step of changing the shortcut, by sending it key events directly.
+    static func writeSetup(to folder: URL) {
+        let saved = TalkShortcut.saved
+        defer { TalkShortcut.saved = saved }
+        let setup = ShortcutSetup(trigger: TalkTrigger())
+        func key(_ type: NSEvent.EventType, _ code: UInt16, _ flags: NSEvent.ModifierFlags, _ text: String = "") {
+            let event = NSEvent.keyEvent(with: type, location: .zero, modifierFlags: flags, timestamp: 0, windowNumber: 0, context: nil,
+                                         characters: text, charactersIgnoringModifiers: text, isARepeat: false, keyCode: code)!
+            _ = setup.handle(event)
+        }
+        func shot(_ name: String) {
+            let view = NSHostingView(rootView: ShortcutSetupView(setup: setup).padding(24).frame(width: 600).font(TextRole.body.font).foregroundStyle(Color.ink).background(Color.canvas).fixedSize(horizontal: false, vertical: true))
+            let window = NSWindow(contentRect: .init(origin: .init(x: -4000, y: -4000), size: view.fittingSize), styleMask: .borderless, backing: .buffered, defer: false)
+            window.isReleasedWhenClosed = false
+            window.contentView = view
+            window.orderFrontRegardless()
+            RunLoop.main.run(until: .now + 0.4)
+            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "setup-\(name).png"))
+            window.orderOut(nil)
+            print(name, setup.step, setup.held, setup.shortcut.description, setup.problem ?? "")
+        }
+        shot("1-idle")
+        setup.record()
+        key(.flagsChanged, 56, .shift); key(.flagsChanged, 56, [])
+        shot("2-rejected")
+        key(.flagsChanged, 59, .control); key(.flagsChanged, 58, [.control, .option])
+        shot("3-holding")
+        key(.keyDown, 49, [.control, .option], " "); key(.keyUp, 49, [.control, .option], " ")
+        key(.flagsChanged, 58, .control); key(.flagsChanged, 59, [])
+        print("combination", setup.step, setup.shortcut.description)
+        setup.record()
+        key(.flagsChanged, 61, .option); key(.flagsChanged, 61, [])
+        shot("4-trying")
+        print("test press handled", setup.handleTestPress())
+        shot("5-worked")
+        setup.record()
+        key(.keyDown, 0, [], "a"); key(.keyUp, 0, [], "a")
+        print("letter", setup.step, setup.problem ?? "")
+        key(.flagsChanged, 55, .command); key(.keyDown, 49, .command, " "); key(.keyUp, 49, .command, " "); key(.flagsChanged, 55, [])
+        print("cmd-space", setup.step, setup.problem ?? "")
+        key(.keyDown, 53, [], "\u{1B}")
+        print("escape", setup.step, setup.shortcut.description)
+    }
+
+    /// Draws every page with made-up data. Never reads the user's own library or key.
+    static func writePages(to folder: URL) {
+        let samples: [(String, HistoryItem.Kind, String, Int?, Double)] = [
+            ("YouTube pe Arijit ke gaane laga do", .site, "Searched YouTube", 162, 4), ("Slack kholo", .app, "Opened Slack", 148, 11),
+            ("Recursion kya hota hai?", .answer, "रिकर्शन एक ऐसी तकनीक है जिसमें कोई फंक्शन खुद को ही कॉल करता है, जब तक कोई बेस केस न आ जाए।", 338, 26),
+            ("Search Blaxel pricing", .web, "Searched the web", 291, 41), ("Baad mein yaad dilana, book tickets", .later, "Saved for later", 274, 58),
+            ("Open the Blaxel dashboard", .unknown, "No app called Blaxel", nil, 1500), ("YouTube pe Arijit live", .site, "Searched YouTube", 155, 1530),
+        ]
+        for (name, isEmpty) in [("full", false), ("light", false), ("empty", true)] {
+            let library = Library(file: nil)
+            if !isEmpty {
+                for sample in samples.reversed() {
+                    library.record(.init(date: .now.addingTimeInterval(-sample.4 * 60), command: sample.0, kind: sample.1, outcome: sample.2, wait: sample.3))
+                }
+                library.saveForLater("Pay the electricity bill")
+                library.saveForLater("Book tickets")
+                for word in [Word("Kubernetes"), Word("standup", shortFor: "Slack"), Word("Aarohi Deshmukh")] { library.add(word!) }
+            }
+            let model = AppModel(library: library, setup: ShortcutSetup(trigger: TalkTrigger()), pill: PillModel(), hasKey: !isEmpty, micStatus: isEmpty ? .notDetermined : .authorized)
+            // One window for every page, as in the app, so anything that moves between pages shows up here.
+            let window = MainWindow.make(model)
+            window.appearance = NSAppearance(named: name == "light" ? .aqua : .darkAqua)
+            window.setFrameOrigin(.init(x: -5000, y: -5000))
+            window.orderFrontRegardless()
+            for page in AppModel.Page.allCases + [.home] {
+                model.page = page
+                RunLoop.main.run(until: .now + 0.7)
+                guard let view = window.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                let columns = scrollViews(in: view).map { $0.convert($0.bounds, to: nil) }
+                print(name, page.rawValue, "window", window.frame.size, "bar", window.frame.height - window.contentLayoutRect.height, "columns", columns)
+                view.cacheDisplay(in: view.bounds, to: rep)
+                try? rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "page-\(name)-\(page.rawValue).png"))
+            }
+            window.orderOut(nil)
+        }
+    }
+
+    private static func scrollViews(in view: NSView) -> [NSScrollView] {
+        view.subviews.flatMap { ($0 as? NSScrollView).map { [$0] } ?? scrollViews(in: $0) }
+    }
+}
+#endif

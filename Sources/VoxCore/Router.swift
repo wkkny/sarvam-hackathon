@@ -1,0 +1,84 @@
+import Foundation
+
+/// Asks the LLM which single action a command means.
+public struct Router: Sendable {
+    let client: SarvamClient
+    let language: AnswerLanguage
+
+    public init(client: SarvamClient, answersIn language: AnswerLanguage = .spoken) {
+        self.client = client
+        self.language = language
+    }
+
+    /// Tested on 23 Dec. Do not switch `tool_choice` to "required": it sometimes returned blank output.
+    static let prompt = """
+        You route voice commands on a Mac. Always call exactly one tool. You cannot do anything without a tool, \
+        so never say something is done, saved or opened. Anything live or that changes daily is web_search, even if \
+        details are missing; never ask a follow-up question.
+        """
+
+    /// Sarvam sometimes returns a tool call with its arguments missing. Asking again usually works.
+    public func route(_ command: String) async throws -> Action {
+        do {
+            return try await ask(command)
+        } catch VoxError.invalidReply {
+            return try await ask(command)
+        }
+    }
+
+    private func ask(_ command: String) async throws -> Action {
+        let data = try await client.postJSON("v2/chat/completions", [
+            "model": "sarvam-105b-conversations",
+            "temperature": 0,
+            "max_tokens": 300,
+            "parallel_tool_calls": false,
+            "tool_choice": "auto",
+            "tools": Self.tools(answersIn: language),
+            "messages": [
+                ["role": "system", "content": Self.prompt + language.promptLine],
+                ["role": "user", "content": command],
+            ],
+        ], timeout: 2)
+        return try Self.parse(data)
+    }
+
+    /// A reply without a tool call is invalid. The model may claim it did something that never happened.
+    static func parse(_ data: Data) throws -> Action {
+        struct Reply: Decodable {
+            struct Choice: Decodable { let message: Message }
+            struct Message: Decodable { let tool_calls: [Call]? }
+            struct Call: Decodable { let function: Function }
+            struct Function: Decodable { let name: String; let arguments: String }
+            let choices: [Choice]
+        }
+        guard let call = try? JSONDecoder().decode(Reply.self, from: data).choices.first?.message.tool_calls?.first?.function,
+              let action = Action(tool: call.name, arguments: Data(call.arguments.utf8))
+        else { throw VoxError.invalidReply }
+        return action
+    }
+
+    private static func tool(_ name: String, _ description: String, _ properties: [String: Any], _ required: [String]) -> [String: Any] {
+        ["type": "function", "function": [
+            "name": name,
+            "description": description,
+            "parameters": ["type": "object", "properties": properties, "required": required],
+        ]]
+    }
+
+    static func tools(answersIn language: AnswerLanguage) -> [[String: Any]] {
+        let string = ["type": "string"]
+        var answer: [String: Any] = ["text": ["type": "string", "description": language.instruction]]
+        if language == .spoken { answer["language"] = ["type": "string", "description": "language tag of the reply, such as hi-IN or en-IN"] }
+        return [
+            tool("web_search", "Search the web. Use for places, products, and anything live: scores, news, prices, weather.", ["query": string], ["query"]),
+            tool("site_search", "Search one named site", ["site": ["type": "string", "enum": Site.allCases.map(\.rawValue)], "query": string], ["site", "query"]),
+            tool("open_app", "Open a Mac app", ["name": string], ["name"]),
+            tool("find_file", "Find and open a local file. For files, 'kal' means yesterday.",
+                 ["query": string, "type": string, "modified": ["type": "string", "enum": ["today", "yesterday", "any"]]], ["query"]),
+            tool("start_focus", "Start a focus session", ["goal": string, "minutes": ["type": "integer"]], ["goal", "minutes"]),
+            tool("save_for_later", "Save something the user wants to be reminded of later", ["text": string], ["text"]),
+            tool("remember_word", "Learn how to spell a name or word the user teaches you. Not for tasks or reminders.", ["word": string], ["word"]),
+            tool(language.tool, "Reply to a general knowledge question that needs no live information", answer, language == .spoken ? ["language", "text"] : ["text"]),
+        ]
+    }
+}

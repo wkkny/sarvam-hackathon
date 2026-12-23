@@ -1,0 +1,72 @@
+import AVFoundation
+import SwiftUI
+
+@main
+struct VoxApp: App {
+    @NSApplicationDelegateAdaptor private var delegate: AppDelegate
+    @AppStorage(PillPosition.key) private var position = PillPosition.bottom
+
+    var body: some Scene {
+        MenuBarExtra("Vox", systemImage: "waveform") {
+            Text("Hold \(delegate.setup.shortcut.description) and speak")
+            Divider()
+            Picker("Pill position", selection: $position) {
+                ForEach(PillPosition.allCases) { Text($0.title).tag($0) }
+            }
+            Button("Open Vox") { delegate.show(.home) }
+            Button("Settings…") { delegate.show(.settings) }
+                .keyboardShortcut(",")
+            Divider()
+            Button("Quit Vox") { NSApp.terminate(nil) }
+                .keyboardShortcut("q")
+        }
+    }
+}
+
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private let trigger = TalkTrigger()
+    private(set) lazy var setup = ShortcutSetup(trigger: trigger)
+    private var controller: CommandController?
+    private var window: MainWindow?
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        #if DEBUG
+        if let folder = UserDefaults.standard.string(forKey: "renderPill") {
+            // After launch has finished, so the window handles clicks as it does in the app.
+            DispatchQueue.main.async {
+                let folder = URL(filePath: folder)
+                PillSnapshots.write(to: folder)
+                PillSnapshots.writePages(to: folder)
+                PillSnapshots.writeSetup(to: folder)
+                exit(0)
+            }
+            return
+        }
+        #endif
+        let pill = PillPanel()
+        let model = AppModel(library: Library(), setup: setup, pill: pill.model, hasKey: KeyStore.load() != nil,
+                             micStatus: AVCaptureDevice.authorizationStatus(for: .audio))
+        let window = MainWindow(model: model)
+        let controller = CommandController(trigger: trigger, pill: pill, model: model) { window.show(.settings) }
+        self.window = window
+        self.controller = controller
+        controller.start()
+        // Opened by the user, or not set up yet. Stay out of the way when macOS opens Vox at login.
+        if !model.hasKey || !Self.openedAtLogin { window.show() }
+    }
+
+    func show(_ page: AppModel.Page) { window?.show(page) }
+
+    /// Clicking the Dock icon opens the window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        window?.show()
+        return false
+    }
+
+    /// Closing the window leaves the shortcut working.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    private static var openedAtLogin: Bool {
+        NSAppleEventManager.shared().currentAppleEvent?.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
+    }
+}

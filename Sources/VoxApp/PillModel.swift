@@ -1,0 +1,85 @@
+import AppKit
+import Observation
+
+enum PillPosition: String, CaseIterable, Identifiable {
+    case bottom, top, left, right
+    static let key = "pillPosition"
+
+    var id: Self { self }
+    var title: String {
+        switch self {
+        case .bottom: "Bottom center"
+        case .top: "Top center"
+        case .left: "Left"
+        case .right: "Right"
+        }
+    }
+
+    static var saved: PillPosition {
+        get { UserDefaults.standard.string(forKey: key).flatMap(Self.init) ?? .bottom }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: key) }
+    }
+}
+
+struct Choice: Identifiable {
+    let id = UUID()
+    let title: String
+    var detail: String?
+    var icon: NSImage?
+    let run: () -> Void
+}
+
+enum PillState {
+    case hidden
+    case listening(isReady: Bool)
+    case live(String)
+    case result(String, Duration?)
+    case answer(String)
+    case choices(String, [Choice])
+    case offer(String, Choice)
+    case hint(String)
+    case failure(String)
+
+    /// How long to stay on screen. Nil means until the user or the next state ends it.
+    var lifetime: Duration? {
+        switch self {
+        case .hidden, .listening, .live, .choices: nil
+        case .result, .hint: .seconds(2)
+        case .failure: .seconds(4)
+        case .offer: .seconds(8)
+        // Roughly reading speed, with a floor.
+        case .answer(let text): .seconds(max(6, Double(text.count) / 12))
+        }
+    }
+
+    /// Changes when the pill shows a different kind of content, so text updates do not cross-fade.
+    var kind: String {
+        switch self {
+        case .hidden: "hidden"
+        case .listening, .live: "voice"
+        case .result: "result"
+        case .answer: "answer"
+        case .choices: "choices"
+        case .offer: "offer"
+        case .hint: "hint"
+        case .failure: "failure"
+        }
+    }
+}
+
+@Observable
+final class PillModel {
+    var state = PillState.hidden
+    var position = PillPosition.saved
+    var level = -96.0
+    /// Speaking has ended and the command is being worked out.
+    var isWorking = false
+    var secondsLeft: Int?
+    var selection = 0
+    var isHovered = false
+    /// The pill's frame inside its panel, from the top left.
+    @ObservationIgnored var frame = CGRect.zero
+    @ObservationIgnored var onDismiss: () -> Void = {}
+    @ObservationIgnored var onDrag: () -> Void = {}
+    @ObservationIgnored var onDrop: (CGSize) -> Void = { _ in }
+}

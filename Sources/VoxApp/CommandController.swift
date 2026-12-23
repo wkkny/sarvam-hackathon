@@ -1,0 +1,301 @@
+import AppKit
+import AVFoundation
+import KeyboardShortcuts
+import VoxCore
+
+/// Runs one voice command at a time: record, transcribe, route, act.
+final class CommandController {
+    private let pill: PillPanel
+    private let model: AppModel
+    private let recorder = Recorder()
+    private let openSettings: () -> Void
+    private let trigger: TalkTrigger
+    private var client: SarvamClient?
+    private var apps = AppIndex(apps: [])
+
+    /// The current command. Starting or cancelling one replaces it, so late results are ignored.
+    private var command: Task<Void, Never>?
+    private var holdWatch: Task<Void, Never>?
+    private var isRecording = false
+    private var router: GuessingRouter?
+    private var liveText = ""
+    private var timing = Timing()
+
+    init(trigger: TalkTrigger, pill: PillPanel, model: AppModel, openSettings: @escaping () -> Void) {
+        self.trigger = trigger
+        self.pill = pill
+        self.model = model
+        self.openSettings = openSettings
+    }
+
+    func start() {
+        reloadKey()
+        recorder.prepare()
+        model.onKeyChange = { [weak self] in self?.reloadKey() }
+        model.askForMicrophone = { [weak self] in self?.askForMicrophone() }
+        model.run = { [weak self] in self?.run(typed: $0) }
+        pill.model.onDismiss = { [weak self] in self?.cancel() }
+        trigger.onDown = { [weak self] in self?.keyDown() }
+        trigger.onUp = { [weak self] in self?.keyUp() }
+        trigger.onInterrupted = { [weak self] in if self?.isRecording == true { self?.cancel() } }
+        KeyboardShortcuts.onKeyDown(for: .cancel) { [weak self] in self?.cancel() }
+        KeyboardShortcuts.onKeyDown(for: .cancelWhileHeld) { [weak self] in self?.cancel() }
+        CancelShortcut.setEnabled(false, whileHolding: trigger.shortcut)
+        Task { apps = await Task.detached { AppIndex.scan() }.value }
+    }
+
+    func reloadKey() { client = KeyStore.load().map(SarvamClient.init) }
+
+    // MARK: Shortcut
+
+    private func keyDown() {
+        guard !isRecording, !model.setup.handleTestPress() else { return }
+        command?.cancel()
+        guard let client else {
+            pill.show(.failure("Add your Sarvam API key first"))
+            openSettings()
+            return
+        }
+        guard AVCaptureDevice.authorizationStatus(for: .audio) == .authorized else { return askForMicrophone() }
+
+        timing = Timing()
+        isRecording = true
+        pill.show(.listening(isReady: false))
+        CancelShortcut.setEnabled(true, whileHolding: trigger.shortcut)
+        watchHold()
+
+        let audio = recorder.start(
+            onLevel: { [weak self] level in Task { @MainActor in self?.heard(level) } },
+            onFailure: { [weak self] in Task { @MainActor in self?.fail(VoxError.failed("The microphone didn't start")) } }
+        )
+        let words = WordBook(model.library.words)
+        let router = GuessingRouter(router: Router(client: client, answersIn: .saved), words: words)
+        self.router = router
+        liveText = ""
+        let transcriber = Transcriber(client: client, keyterms: Keyterms.list(for: apps, words: model.library.words))
+        Task { await client.warmUp() }
+        command = Task { [weak self] in
+            do {
+                let transcript = try await transcriber.transcribe(audio) { text in
+                    Task { @MainActor in self?.partial(words.correct(text), from: router) }
+                }
+                try await self?.run(words.correct(transcript), with: router)
+            } catch {
+                // A cancelled command was replaced or dismissed, so it has nothing to report.
+                guard !Task.isCancelled else { return }
+                self?.fail(VoxError(error))
+            }
+        }
+    }
+
+    private func keyUp() {
+        guard isRecording else { return }
+        guard timing.sinceStart > .milliseconds(250) else {
+            cancel()
+            pill.show(.hint("Hold to talk"))
+            return
+        }
+        isRecording = false
+        holdWatch?.cancel()
+        timing.mark(.keyUp)
+        recorder.stop()
+        pill.model.isWorking = true
+        if let router, !liveText.isEmpty { Task { [liveText] in await router.prepare(liveText) } }
+    }
+
+    private func askForMicrophone() {
+        if AVCaptureDevice.authorizationStatus(for: .audio) == .notDetermined {
+            Task {
+                let granted = await AVCaptureDevice.requestAccess(for: .audio)
+                model.micStatus = AVCaptureDevice.authorizationStatus(for: .audio)
+                recorder.prepare()
+                pill.show(granted ? .hint("Ready. Hold \(trigger.shortcut.description) and speak") : .failure("Vox needs the microphone"))
+            }
+        } else {
+            pill.show(.failure("Allow the microphone in System Settings"))
+            NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Microphone")!)
+        }
+    }
+
+    /// Runs a command typed in the window, or repeated from history.
+    private func run(typed text: String) {
+        guard let client, !isRecording else { return }
+        command?.cancel()
+        timing = Timing()
+        let words = WordBook(model.library.words)
+        let router = GuessingRouter(router: Router(client: client, answersIn: .saved), words: words)
+        self.router = router
+        pill.show(.live(words.correct(text)))
+        pill.model.isWorking = true
+        CancelShortcut.setEnabled(true, whileHolding: trigger.shortcut)
+        command = Task { [weak self] in
+            do {
+                try await self?.run(words.correct(text), with: router)
+            } catch {
+                guard !Task.isCancelled else { return }
+                self?.fail(VoxError(error))
+            }
+        }
+    }
+
+    /// Ends the recording if a modifier is released first, or after 30 seconds.
+    private func watchHold() {
+        holdWatch?.cancel()
+        holdWatch = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(30))
+                guard !Task.isCancelled, let self, isRecording else { return }
+                let held = timing.sinceStart
+                pill.model.secondsLeft = held > .seconds(25) ? max(0, 30 - Int(held / .seconds(1))) : nil
+                if !trigger.modifiersHeld || held > .seconds(30) {
+                    keyUp()
+                    return
+                }
+            }
+        }
+    }
+
+    private func cancel() {
+        command?.cancel()
+        if let router { Task { await router.cancel() } }
+        router = nil
+        endRecording()
+        pill.hide()
+    }
+
+    private func endRecording() {
+        holdWatch?.cancel()
+        if isRecording { recorder.stop() }
+        isRecording = false
+        CancelShortcut.setEnabled(false, whileHolding: trigger.shortcut)
+    }
+
+    private func fail(_ error: VoxError) {
+        command?.cancel()
+        endRecording()
+        pill.show(.failure(error.message))
+        if error == .badKey { openSettings() }
+    }
+
+    // MARK: Progress
+
+    private func heard(_ level: Double) {
+        guard isRecording else { return }
+        timing.mark(.firstAudio)
+        pill.model.level = level
+        if case .listening(isReady: false) = pill.model.state { pill.show(.listening(isReady: true)) }
+    }
+
+    private func partial(_ text: String, from source: GuessingRouter) {
+        guard source === router, !text.isEmpty else { return }
+        liveText = text
+        // The last live text often arrives just after key up, and is the best one to guess from.
+        guard isRecording else {
+            Task { await source.prepare(text) }
+            return
+        }
+        timing.mark(.firstPartial)
+        pill.show(.live(text))
+    }
+
+    // MARK: Actions
+
+    private func run(_ transcript: String, with router: GuessingRouter) async throws {
+        try Task.checkCancellation()
+        // The recording may still be open if Sarvam answered early.
+        timing.mark(.transcript)
+        pill.show(.live(transcript))
+        let action: Action
+        do {
+            let result = try await router.route(transcript)
+            action = result.action
+            timing.guessed = result.guessed
+        } catch {
+            try Task.checkCancellation()
+            let error = VoxError(error)
+            guard [.invalidReply, .server(0)].contains(error) else { throw error }
+            CancelShortcut.setEnabled(false, whileHolding: trigger.shortcut)
+            record(transcript, .unknown, "Not sure what to do")
+            offerSearch("Not sure what to do with that", for: transcript)
+            return
+        }
+        try Task.checkCancellation()
+        CancelShortcut.setEnabled(false, whileHolding: trigger.shortcut)
+        timing.mark(.route)
+        try await perform(action, transcript: transcript)
+    }
+
+    private func perform(_ action: Action, transcript: String) async throws {
+        switch action {
+        case .webSearch(let query):
+            open(SearchURL.web(query), title: "Searched the web", kind: .web, transcript)
+        case .siteSearch(let site, let query):
+            open(SearchURL.site(site, query), title: "Searched \(site.name)", kind: .site, transcript)
+        case .openApp(let name):
+            let matches = apps.matches(name)
+            switch matches.count {
+            case 0:
+                record(transcript, .unknown, "No app called \(name)")
+                offerSearch("No app called \(name)", for: transcript)
+            case 1: launch(matches[0], transcript, timed: true)
+            default:
+                pill.show(.choices("Which app?", matches.map { app in
+                    Choice(title: app.name, icon: NSWorkspace.shared.icon(forFile: app.url.path)) { [weak self] in
+                        self?.launch(app, transcript, timed: false)
+                    }
+                }))
+            }
+        case .answer(let text, _):
+            timing.mark(.action)
+            record(transcript, .answer, text)
+            finish(.answer(text))
+        case .findFile: pill.show(.hint("Opening files is coming next"))
+        case .startFocus: pill.show(.hint("Focus sessions are coming soon"))
+        case .rememberWord(let word):
+            let elapsed = timing.mark(.action)
+            model.library.add(word)
+            record(transcript, .word, "Remembered \(word.text)")
+            finish(.result("Remembered \(word.text)", elapsed))
+        case .saveForLater(let item):
+            let elapsed = timing.mark(.action)
+            model.library.saveForLater(item)
+            record(transcript, .later, "Saved for later")
+            finish(.result("Saved for later", elapsed))
+        }
+    }
+
+    private func open(_ url: URL, title: String, kind: HistoryItem.Kind, _ transcript: String) {
+        guard NSWorkspace.shared.open(url) else { return pill.show(.failure("Couldn't open the browser")) }
+        let elapsed = timing.mark(.action)
+        record(transcript, kind, title)
+        finish(.result(title, elapsed))
+    }
+
+    private func launch(_ app: InstalledApp, _ transcript: String, timed: Bool) {
+        let elapsed = timed ? timing.mark(.action) : nil
+        NSWorkspace.shared.openApplication(at: app.url, configuration: .init()) { [weak self] _, error in
+            guard error != nil else { return }
+            Task { @MainActor in self?.pill.show(.failure("Couldn't open \(app.name)")) }
+        }
+        record(transcript, .app, "Opened \(app.name)", isTimed: timed)
+        finish(.result("Opened \(app.name)", elapsed))
+    }
+
+    private func record(_ command: String, _ kind: HistoryItem.Kind, _ outcome: String, isTimed: Bool = true) {
+        let wait = isTimed && kind != .unknown ? timing.mark(.action).map { Int($0 / .milliseconds(1)) } : nil
+        model.library.record(.init(command: command, kind: kind, outcome: outcome, wait: wait))
+    }
+
+    private func offerSearch(_ message: String, for transcript: String) {
+        pill.show(.offer(message, Choice(title: "Search the web") { [weak self] in
+            NSWorkspace.shared.open(SearchURL.web(transcript))
+            self?.pill.hide()
+        }))
+    }
+
+    private func finish(_ state: PillState) {
+        timing.mark(.action)
+        pill.show(state)
+        timing.save()
+    }
+}
