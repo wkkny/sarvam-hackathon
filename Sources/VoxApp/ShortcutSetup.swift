@@ -149,31 +149,28 @@ struct ShortcutSetupView: View {
     let setup: ShortcutSetup
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .top, spacing: 12) {
-                if setup.step == .idle {
-                    Keycaps(labels: setup.shortcut.keycaps, isActive: false).frame(height: 28)
-                } else {
+        ControlRow(name: "Shortcut") {
+            if setup.step == .idle { Keycaps(labels: setup.shortcut.keycaps, isActive: false).padding(.trailing, 4) }
+            switch setup.step {
+            case .idle, .trying: Button("Change") { setup.record() }.buttonStyle(.secondary)
+            case .recording: Button("Cancel") { setup.cancel() }.buttonStyle(.secondary)
+            case .worked: Button("Done") { setup.cancel() }.buttonStyle(.primary).keyboardShortcut(.defaultAction)
+            }
+        } below: {
+            if setup.step != .idle {
+                HStack(spacing: 16) {
                     VStack(alignment: .leading, spacing: 4) {
                         Text(title).role(.label)
                         Text(detail).role(.small).foregroundStyle(setup.problem == nil ? Color.quiet : .danger).lineSpacing(3)
                             .fixedSize(horizontal: false, vertical: true)
+                        if setup.step == .recording, setup.shortcut != .standard {
+                            Button("Use \(TalkShortcut.standard.description) instead") { setup.restoreDefault() }.buttonStyle(.quiet)
+                        }
                     }
-                    .padding(.top, 5)
+                    Spacer(minLength: 0)
+                    Keycaps(labels: setup.step == .recording ? setup.held : setup.shortcut.keycaps, isActive: setup.step != .trying, isLarge: true)
+                        .frame(minHeight: 40).fixedSize()
                 }
-                Spacer(minLength: 8)
-                switch setup.step {
-                case .idle, .trying: Button("Change") { setup.record() }.buttonStyle(.secondary)
-                case .recording: Button("Cancel") { setup.cancel() }.buttonStyle(.secondary)
-                case .worked: Button("Done") { setup.cancel() }.buttonStyle(.primary).keyboardShortcut(.defaultAction)
-                }
-            }
-            if setup.step != .idle {
-                Keycaps(labels: setup.step == .recording ? setup.held : setup.shortcut.keycaps, isActive: setup.step != .trying, isLarge: true)
-                    .frame(minHeight: 40)
-            }
-            if setup.step == .recording, setup.shortcut != .standard {
-                Button("Use \(TalkShortcut.standard.description) instead") { setup.restoreDefault() }.buttonStyle(.quiet)
             }
         }
     }

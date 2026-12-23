@@ -135,15 +135,14 @@ struct WordsPage: View {
 
     var body: some View {
         PageLayout(title: "Words") {
-            PageSection(name: "Add a word") {
-                HStack(spacing: 8) {
-                    VoxField(prompt: "Word or name", text: $text).onSubmit(add)
-                    VoxField(prompt: "Short for (optional)", text: $shortFor).onSubmit(add)
-                    Button("Add", action: add).buttonStyle(VoxButton(kind: .primary, height: 36)).disabled(Word(text) == nil)
-                }
+            ControlRow(name: "Add a word") {
+                VoxField(prompt: "Word or name", text: $text).onSubmit(add)
+                VoxField(prompt: "Short for (optional)", text: $shortFor).onSubmit(add)
+                Button("Add", action: add).buttonStyle(VoxButton(kind: .primary, height: 36)).disabled(Word(text) == nil)
+            } below: {
                 Text("Add names Vox gets wrong, or say “Remember the word Kubernetes”. If “standup” is short for “Slack”, then “standup kholo” opens Slack.")
                     .role(.small).foregroundStyle(Color.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 560, alignment: .leading).padding(.top, 8)
+                    .frame(maxWidth: 560, alignment: .leading)
             }
             if !library.suggestions.isEmpty {
                 PageSection(name: "You say often") {

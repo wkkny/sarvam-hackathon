@@ -138,6 +138,35 @@ struct PageSection<Content: View>: View {
     }
 }
 
+/// A name on the left with its control on the same line.
+struct ControlRow<Control: View, Below: View>: View {
+    let name: String
+    var detail: String?
+    @ViewBuilder let control: Control
+    @ViewBuilder let below: Below
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 16) {
+                Text(name).role(.heading).fixedSize().accessibilityAddTraits(.isHeader)
+                HStack(spacing: 8) { control }.frame(maxWidth: .infinity, alignment: .trailing)
+            }
+            .frame(minHeight: 36)
+            if let detail {
+                Text(detail).role(.small).foregroundStyle(Color.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: 560, alignment: .leading).padding(.top, -6)
+            }
+            below
+        }
+    }
+}
+
+extension ControlRow where Below == EmptyView {
+    init(name: String, detail: String? = nil, @ViewBuilder control: () -> Control) {
+        self.init(name: name, detail: detail, control: control) { EmptyView() }
+    }
+}
+
 /// Rows with a hairline between them.
 struct Rows<Item: Identifiable, Row: View>: View {
     let items: [Item]
@@ -243,12 +272,7 @@ struct VoxField: View {
 struct VoxSwitch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
-            HStack {
-                configuration.label
-                Spacer()
-                track(configuration.isOn)
-            }
-            .contentShape(.rect)
+            track(configuration.isOn).contentShape(.capsule)
         }
         .buttonStyle(.plain)
         .animation(.easeOut(duration: 0.12), value: configuration.isOn)

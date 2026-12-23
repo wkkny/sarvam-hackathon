@@ -8,12 +8,10 @@ struct HomePage: View {
         PageLayout {
             statement
             if !model.hasKey || model.micStatus != .authorized { setupSteps }
-            PageSection(name: "Type instead") {
-                HStack(spacing: 8) {
-                    VoxField(prompt: "Slack kholo", text: $typed, icon: "chevron.right").onSubmit(runTyped)
-                    Button("Run", action: runTyped).buttonStyle(VoxButton(kind: .primary, height: 36))
-                        .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty || !model.hasKey)
-                }
+            ControlRow(name: "Type instead") {
+                VoxField(prompt: "Slack kholo", text: $typed, icon: "chevron.right").onSubmit(runTyped)
+                Button("Run", action: runTyped).buttonStyle(VoxButton(kind: .primary, height: 36))
+                    .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty || !model.hasKey)
             }
             if model.library.history.isEmpty { examples } else { recent }
         }

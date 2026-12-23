@@ -68,7 +68,8 @@ final class MainWindow: NSObject, NSWindowDelegate {
     static func make(_ model: AppModel) -> NSWindow {
         let host = NSHostingController(rootView: MainView(model: model))
         host.sceneBridgingOptions = []
-        host.sizingOptions = []
+        // SwiftUI owns the window's size limits and clears any set on the window itself. See MainView's frame.
+        host.sizingOptions = [.minSize, .maxSize]
         host.safeAreaRegions = []
         let window = NSWindow(contentViewController: host)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
@@ -82,7 +83,8 @@ final class MainWindow: NSObject, NSWindowDelegate {
         window.backgroundColor = .canvas
         window.isReleasedWhenClosed = false
         window.setContentSize(.init(width: 860, height: 600))
-        window.contentMinSize = .init(width: 720, height: 480)
+        // The green button grows the window to its largest size instead of filling the screen.
+        window.collectionBehavior = [.fullScreenNone]
         return window
     }
 
@@ -113,6 +115,7 @@ struct MainView: View {
         .font(TextRole.body.font)
         .foregroundStyle(Color.ink)
         .tint(.ink)
+        .frame(minWidth: 720, maxWidth: 960, minHeight: 480, maxHeight: 720)
         .background(Color.canvas)
     }
 

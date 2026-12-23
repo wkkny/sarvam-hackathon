@@ -8,7 +8,7 @@ The principles come from [Vercel's design guide](https://vercel.com/design.md), 
 
 1. **Say it with type first.** Size, weight and spacing show what matters. Reach for lines, fills or colour only when type is not enough.
 2. **One canvas.** No cards, panels or boxes around sections. Thin lines separate rows. Space separates sections.
-3. **Black and white.** Colour appears only when something is wrong or about to run out, and always with words or an icon.
+3. **Black and white.** Colour appears only for a state: set up, wrong, or about to run out. It always comes with words or an icon.
 4. **Stay still.** Nothing moves unless it explains a change. Switching pages never shifts the layout.
 5. **Be compact.** Everything useful fits in the default 860 × 600 window.
 6. **Show real things.** Real commands, results and times. No decoration, gradients, glows or slogans.
@@ -41,6 +41,7 @@ The principles come from [Vercel's design guide](https://vercel.com/design.md), 
 | `hairline` | `#EAEAEA` | `#2E2E2E` | Lines between rows, button outlines |
 | `edge` | `#C9C9C9` | `#454545` | Outlines of fields and keys |
 | `wash` | `#F2F2F2` | `#1A1A1A` | Selected and hovered items |
+| `good` | `#107D32` | `#62C073` | Something is set up, such as the Sarvam key |
 | `danger` | `#CB2A2F` | `#FF6166` | Errors in the window |
 | `caution` | `#FFB224` | `#FFB224` | Errors and the last seconds of recording, in the pill |
 
@@ -48,9 +49,11 @@ Vox follows the Mac's light or dark setting. The pill is always black.
 
 ## Layout
 
+- **Window:** opens at 860 × 600, and stays between 720 × 480 and 960 × 720. There is no full screen. The green button grows it to the largest size. Set the limits on `MainView`'s frame, because SwiftUI clears any set on the window.
 - **Sidebar:** 152 wide, with an icon and a name for each page. A thin line separates it from the page. ⌘1 to ⌘5 switch pages.
 - **Pages:** every page uses `PageLayout`: 24 margins, 24 between sections, content up to 760 wide, aligned left.
-- **Sections:** `PageSection` puts a Boska heading 8 above its content.
+- **Sections:** `PageSection` puts a Boska heading 8 above a list.
+- **Controls:** `ControlRow` puts the name on the left and its control on the same line, at the right edge. Fields fill the space between. Help text goes underneath, and so do steps, such as choosing a shortcut.
 - **Rows:** 8 above and below, with a thin line between them. The main text is on the left; times and actions are on the right.
 - Page controls belong in the page, never in the title bar. A title bar that changes height moves everything below it.
 - Controls that appear on hover keep their space, so rows do not jump.
@@ -61,7 +64,7 @@ Vox follows the Mac's light or dark setting. The pill is always black.
 - Use them to tell things apart quickly: pages, what a command did, search, edit and remove.
 - Main actions use words: Run, Add, Save, Done.
 - An icon without a visible name needs a tooltip and an accessibility label.
-- No coloured icons, and no tiles behind them.
+- Icons are coloured only beside text of the same colour, or in the pill's errors. No tiles behind them.
 
 ## Controls
 
@@ -74,6 +77,7 @@ Vox follows the Mac's light or dark setting. The pill is always black.
 | Dropdown | Looks like a field and opens the normal Mac menu. For long lists, such as languages |
 | Segments | For two to four choices, such as pill position |
 | Switch | For on or off |
+| ⋯ menu | For less common actions on one item, such as editing or deleting the key |
 
 Buttons are 28 high, or 36 beside a field. Corners are 6, or 8 around a group.
 
@@ -88,7 +92,7 @@ Buttons are 28 high, or 36 beside a field. Corners are 6, or 8 around a group.
 
 ## Language
 
-- **Answer language** sets the language Vox answers in. The default is the language the user spoke.
+- **Answer language** sets the language Vox answers in. The default, Auto-detect, uses the language the user spoke.
 - The list shows each language in its own script, so people can find theirs.
 - Buttons and short messages, such as "Opened Slack", are in English for now.
 
@@ -96,6 +100,7 @@ Buttons are 28 high, or 36 beside a field. Corners are 6, or 8 around a group.
 
 - Short, plain and direct. Only the first word of a label has a capital.
 - Buttons name the action: "Clear history", not "OK".
+- Deleting something that is hard to get back asks first, and says what will happen.
 - Errors say what happened and what to do next.
 - No slogans, exclamation marks or em dashes.
 

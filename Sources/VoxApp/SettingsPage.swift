@@ -14,32 +14,25 @@ struct SettingsPage: View {
 
     var body: some View {
         PageLayout(title: "Settings") {
-            PageSection(name: "Sarvam key") { if model.hasKey && !isEditing { savedKey } else { keyForm } }
-            PageSection(name: "Shortcut") { ShortcutSetupView(setup: model.setup) }
-            PageSection(name: "Answer language") {
+            if model.hasKey && !isEditing { savedKey } else { keyForm }
+            ShortcutSetupView(setup: model.setup)
+            ControlRow(name: "Answer language", detail: "Auto-detect uses the language you speak. You can always speak in any language.") {
                 Dropdown(name: "Answer language", options: AnswerLanguage.allCases.map { ($0, $0.title) }, selection: $language)
-                Text("Auto-detect answers in the language you speak. Whatever you pick, you can still speak in any language.")
-                    .role(.small).foregroundStyle(Color.quiet).padding(.top, 8)
             }
-            PageSection(name: "Pill position") {
+            ControlRow(name: "Pill position") {
                 Segments(name: "Pill position", options: PillPosition.allCases.map { ($0, $0.rawValue.capitalized) }, selection: $position)
-                    .frame(maxWidth: 400)
+                    .frame(maxWidth: 320)
             }
-            PageSection(name: "Privacy") {
-                Toggle(isOn: Bindable(model.library).keepsHistory) { Text("Keep history") }.toggleStyle(VoxSwitch())
-                Text("History, words and your Later list stay on this Mac. While you hold the shortcut, your voice goes to Sarvam along with your words and app names, to help it spell them.")
-                    .role(.small).foregroundStyle(Color.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-                    .frame(maxWidth: 560, alignment: .leading).padding(.top, 6)
+            ControlRow(name: "Keep history", detail: "History, words and your Later list stay on this Mac. While you hold the shortcut, your voice goes to Sarvam along with your words and app names, to help it spell them.") {
+                Toggle("Keep history", isOn: Bindable(model.library).keepsHistory).labelsHidden().toggleStyle(VoxSwitch())
             }
         }
     }
 
     private var savedKey: some View {
-        HStack(spacing: 6) {
+        ControlRow(name: "Sarvam key") {
             Icon(name: "checkmark.circle.fill").foregroundStyle(Color.good)
             Text("Configured").role(.label).foregroundStyle(Color.good)
-            if case .failed(let message) = status { Text(message).role(.small).foregroundStyle(Color.danger).padding(.leading, 6) }
-            Spacer()
             Menu {
                 Button("Edit", systemImage: "square.and.pencil") {
                     status = .idle
@@ -51,8 +44,9 @@ struct SettingsPage: View {
             }
             .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
             .help("Key options").accessibilityLabel("Key options")
+        } below: {
+            if case .failed(let message) = status { Text(message).role(.small).foregroundStyle(Color.danger) }
         }
-        .frame(height: 28)
         .confirmationDialog("Delete your Sarvam key?", isPresented: $confirmsDelete) {
             Button("Delete key", role: .destructive, action: delete)
         } message: {
@@ -60,22 +54,23 @@ struct SettingsPage: View {
         }
     }
 
-    @ViewBuilder private var keyForm: some View {
-        HStack(spacing: 8) {
+    private var keyForm: some View {
+        ControlRow(name: "Sarvam key") {
             VoxField(prompt: model.hasKey ? "Paste a new key to replace it" : "Paste your key", text: $key, isSecret: true).onSubmit(save)
             Button("Save", action: save).buttonStyle(VoxButton(kind: .primary, height: 36)).disabled(trimmed.isEmpty || status == .checking)
             if model.hasKey { Button("Cancel", action: stopEditing).buttonStyle(VoxButton(height: 36)).disabled(status == .checking) }
-        }
-        HStack {
-            switch status {
-            case .idle: Text("Stored in your keychain.").foregroundStyle(Color.quiet)
-            case .checking: Text("Checking…").foregroundStyle(Color.quiet)
-            case .failed(let message): Text(message).foregroundStyle(Color.danger)
+        } below: {
+            HStack {
+                switch status {
+                case .idle: Text("Stored in your keychain.").foregroundStyle(Color.quiet)
+                case .checking: Text("Checking…").foregroundStyle(Color.quiet)
+                case .failed(let message): Text(message).foregroundStyle(Color.danger)
+                }
+                Spacer()
+                Button("Get a key ↗") { NSWorkspace.shared.open(URL(string: "https://indus.sarvam.ai")!) }.buttonStyle(.quiet)
             }
-            Spacer()
-            Button("Get a key ↗") { NSWorkspace.shared.open(URL(string: "https://indus.sarvam.ai")!) }.buttonStyle(.quiet)
+            .role(.small)
         }
-        .role(.small).padding(.top, 8)
     }
 
     private var trimmed: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
