@@ -22,4 +22,9 @@ enum KeyStore {
         guard status == errSecItemNotFound else { return status == errSecSuccess }
         return SecItemAdd(query.merging(value) { $1 } as CFDictionary, nil) == errSecSuccess
     }
+
+    /// True if the key is gone, including if there was none.
+    static func delete() -> Bool {
+        [errSecSuccess, errSecItemNotFound].contains(SecItemDelete(query as CFDictionary))
+    }
 }

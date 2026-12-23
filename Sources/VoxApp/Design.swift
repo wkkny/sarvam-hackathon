@@ -12,6 +12,7 @@ extension Color {
     static let edge = dynamic(0xC9C9C9, 0x454545)
     static let wash = dynamic(0xF2F2F2, 0x1A1A1A)
     static let danger = dynamic(0xCB2A2F, 0xFF6166)
+    static let good = dynamic(0x107D32, 0x62C073)
     static let caution = Color(nsColor: .init(hex: 0xFFB224))
 
     private static func dynamic(_ light: Int, _ dark: Int) -> Color {

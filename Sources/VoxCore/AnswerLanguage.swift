@@ -7,7 +7,7 @@ public enum AnswerLanguage: String, CaseIterable, Identifiable, Sendable {
     /// Each language in its own script, so people can find theirs.
     public var title: String {
         switch self {
-        case .spoken: "Same as I speak"
+        case .spoken: "Auto-detect"
         case .english: "English"
         case .hinglish: "Hinglish"
         case .hindi: "हिन्दी"
