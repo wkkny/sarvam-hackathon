@@ -6,6 +6,8 @@
 
 **Hold a key, say what you want in Hindi, Tamil, Hinglish or another Indian language, and your Mac does it.**
 
+<img src="assets/pill.png" width="800" alt="The Vox pill opening Notes and pausing music, answering a question, and giving a bug to Claude Code">
+
 </div>
 
 Vox is a Mac app that works on top of whatever you're doing. You don't have to open a browser to look something up, or go and check on a coding agent, so you're less likely to get distracted. It's built with [Sarvam AI](https://www.sarvam.ai) for the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon), in the "Stop Procrastinating" track.
@@ -24,6 +26,12 @@ Vox is a Mac app that works on top of whatever you're doing. You don't have to o
 | "Claude se bolo login ka bug theek kare" | Gives the work to your coding agent, and tells you when it's done |
 
 Hold `fn` to give a command. Hold right Option to dictate text into any app. You can change both.
+
+<p align="center">
+  <img src="assets/home.png" width="49%" alt="Home, with recent commands and how long each one took">
+  <img src="assets/tasks.png" width="49%" alt="Tasks, with work given to Claude Code and Codex">
+</p>
+<p align="center"><sub>Shown with sample data.</sub></p>
 
 ## Install
 

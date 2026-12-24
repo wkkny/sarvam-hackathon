@@ -43,6 +43,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         #if DEBUG
+        if let folder = UserDefaults.standard.string(forKey: "renderReadme") {
+            DispatchQueue.main.async {
+                ReadmeShots.write(to: URL(filePath: folder))
+                exit(0)
+            }
+            return
+        }
         if let folder = UserDefaults.standard.string(forKey: "renderPill") {
             // After launch has finished, so the window handles clicks as it does in the app.
             DispatchQueue.main.async {
