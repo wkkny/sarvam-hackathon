@@ -2,15 +2,19 @@
 # Builds and signs build/Vox.app.
 #   scripts/build-app.sh            build
 #   scripts/build-app.sh --install  build, copy to /Applications and open it
+#   scripts/build-app.sh --release  build for Apple silicon and Intel, and make build/Vox-<version>.dmg to share
 # Signs with your Apple Development certificate, or ad hoc if you have none. With ad hoc signing, macOS asks
 # for the microphone and keychain again after each build.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 scripts/get-fonts.sh || echo "Could not download Boska and Switzer. Vox will use Geist instead." >&2
-swift build -c release --product VoxApp
-swift build -c release --product vox
-bin="$(swift build -c release --show-bin-path)"
+version="0.1"
+flags=(-c release)
+[ "${1:-}" = "--release" ] && flags+=(--arch arm64 --arch x86_64)
+swift build "${flags[@]}" --product VoxApp
+swift build "${flags[@]}" --product vox
+bin="$(swift build "${flags[@]}" --show-bin-path)"
 app="build/Vox.app"
 
 rm -rf "$app"
@@ -22,7 +26,7 @@ for bundle in "$bin"/*.bundle; do
   [ -e "$bundle" ] && cp -R "$bundle" "$app/Contents/Resources/"
 done
 cp -R Resources/AppIcon.icns Resources/Fonts Resources/Languages "$app/Contents/Resources/"
-cat > "$app/Contents/Info.plist" <<'PLIST'
+cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -30,7 +34,7 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
   <key>CFBundleName</key><string>Vox</string>
   <key>CFBundleExecutable</key><string>Vox</string>
   <key>CFBundlePackageType</key><string>APPL</string>
-  <key>CFBundleShortVersionString</key><string>0.1</string>
+  <key>CFBundleShortVersionString</key><string>$version</string>
   <key>CFBundleVersion</key><string>1</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>CFBundleIconFile</key><string>AppIcon</string>
@@ -38,7 +42,14 @@ cat > "$app/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 
-identity="$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2; exit}')"
+# A development certificate holds the developer's own details and is no use on other Macs, so a release is signed ad hoc.
+identity=""
+if [ "${1:-}" = "--release" ]; then
+  # Debug symbols hold folder names from this Mac.
+  strip -S "$app/Contents/MacOS/Vox" "$app/Contents/Helpers/vox"
+else
+  identity="$(security find-identity -v -p codesigning | awk '/Apple Development/ {print $2; exit}')"
+fi
 codesign --force --sign "${identity:--}" --identifier io.github.wkkny.vox.cli "$app/Contents/Helpers/vox"
 codesign --force --sign "${identity:--}" "$app"
 codesign --verify --strict "$app"
@@ -56,4 +67,14 @@ if [ "${1:-}" = "--install" ]; then
   cp -R "$app" /Applications/
   open /Applications/Vox.app
   echo "Installed and opened /Applications/Vox.app"
+fi
+
+if [ "${1:-}" = "--release" ]; then
+  dmg="build/Vox-$version.dmg"
+  folder="$(mktemp -d)"
+  trap 'rm -rf "$folder"' EXIT
+  cp -R "$app" "$folder/"
+  ln -s /Applications "$folder/Applications"
+  hdiutil create -quiet -ov -volname Vox -srcfolder "$folder" -format UDZO "$dmg"
+  echo "Made $dmg"
 fi

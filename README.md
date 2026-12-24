@@ -29,17 +29,25 @@ Hold `fn` to give a command. Hold right Option to dictate text into any app. You
 
 ## Install
 
-You need macOS 14 or later, Swift 6.2 or later (Xcode 26), and a Sarvam API key. There's no download yet, so build it yourself:
+You need macOS 14 or later and a [Sarvam API key](https://indus.sarvam.ai).
+
+1. Download the `.dmg` from the [latest release](https://github.com/wkkny/vox-wip/releases/latest), open it, and drag Vox to Applications.
+2. Open Vox. macOS blocks it the first time, because it isn't notarized by Apple.
+3. Go to **System Settings → Privacy & Security**, and click **Open Anyway**.
+
+Vox opens and helps you add your key and allow the microphone. macOS asks for other permissions only when you use something that needs them, such as Screen Recording for questions about your screen.
+
+If Claude Code, Codex or OpenCode is installed and signed in, Vox can use it to understand commands and do bigger jobs. Without one, Sarvam works out your commands.
+
+### Build it yourself
+
+You need Swift 6.2 or later (Xcode 26).
 
 ```sh
 git clone https://github.com/wkkny/vox-wip.git
 cd vox-wip
 scripts/build-app.sh --install
 ```
-
-Vox opens and helps you add your key and allow the microphone. macOS asks for other permissions only when you use something that needs them, such as Screen Recording for questions about your screen.
-
-If Claude Code, Codex or OpenCode is installed and signed in, Vox can use it to understand commands and do bigger jobs. Without one, Sarvam works out your commands.
 
 ## How it works
 
