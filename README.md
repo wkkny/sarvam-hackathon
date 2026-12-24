@@ -27,12 +27,6 @@ Vox is a Mac app that works on top of whatever you're doing. You don't have to o
 
 Hold `fn` to give a command. Hold right Option to dictate text into any app. You can change both.
 
-<p align="center">
-  <img src="assets/home.png" width="49%" alt="Home, with recent commands and how long each one took">
-  <img src="assets/tasks.png" width="49%" alt="Tasks, with work given to Claude Code and Codex">
-</p>
-<p align="center"><sub>Shown with sample data.</sub></p>
-
 ## Install
 
 You need macOS 14 or later, Swift 6.2 or later (Xcode 26), and a Sarvam API key. There's no download yet, so build it yourself:
