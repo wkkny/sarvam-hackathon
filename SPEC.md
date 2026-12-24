@@ -2,7 +2,7 @@
 
 > `Vox` is a placeholder name. Status: draft 2, 23 Dec 2026, revised after two independent reviews.
 >
-> **[SPEC-agents.md](SPEC-agents.md) covers handing work to Claude Code, Codex and OpenCode, which is now the main feature.** It drops focus sessions and replaces the backup model and the plan below.
+> **[SPEC-agents.md](SPEC-agents.md) covers handing work to Claude Code, Codex and OpenCode, which is now the main feature.** It drops focus sessions and replaces the plan below.
 
 Vox is a Mac app that lives in the Dock and the menu bar. Hold a shortcut, say what you want in any supported Indian language, and it happens. Coding agents can use it too, through a CLI, to speak to you and hear your reply.
 
@@ -409,24 +409,13 @@ Send the goal and the request as `state`, with one yes/no (`noul`) question: "Is
 - Set a calm voice. The v4 default is an advertising voice.
 - Limit is 3,500 characters per streaming request.
 
-### Backup model
+### Coding agents
 
-Optional, off by default. The user can pick Claude Code, Codex or OpenCode to help with commands Sarvam cannot settle. It uses the agent installed on the Mac and the account signed in there, so Vox needs no key.
-
-| When | What it does |
-|---|---|
-| Sarvam cannot work out the command, or leaves part of it out | Works it out again, with the same tools as Sarvam |
-| Several files match, and the command says more than the search used | Picks the ones meant. If only one is left, Vox opens it |
-| No file name matches | Looks through the 300 newest files. Vox always asks before opening one |
-
-- **Speed:** clear commands never wait for it. In tests, Claude Haiku and Codex Luna took about 1.2–2.5 s, and OpenCode about 1.1–4 s. After 6 seconds Vox carries on without it.
-- **Model:** the smallest one available, at low effort. The user can pick another.
-- **It gets no tools.** Claude Code runs with an empty tool list, Codex in an isolated thread, and OpenCode with every permission denied. None loads the user's MCP servers or instructions. Its reply is read as data: it can only name Vox's own actions, or numbers from the list of files.
-- **Kept running** for five minutes after use, so it answers quickly. Claude Code and Codex start when the shortcut is pressed. OpenCode takes about 600 MB, so it starts only when needed.
+An installed Claude Code, Codex or OpenCode works out every command that is not exact, chooses between files, and does the work. See [SPEC-agents.md](SPEC-agents.md). Sarvam's routing, described above, is used when agents are off, none is installed, or the agent fails.
 
 ### ElevenLabs
 
-Optional. With an ElevenLabs key, the user can pick it for speech to text, text to speech, or both. Sarvam is the default for both, and always works out commands and answers.
+Optional. With an ElevenLabs key, the user can pick it for speech to text, text to speech, or both. Sarvam is the default for both.
 
 | Job | Endpoint | Model |
 |---|---|---|
@@ -530,8 +519,8 @@ Log these times for every command from day one: key down, first microphone audio
 
 - **Sent to Sarvam:** audio while the shortcut is held, transcripts, app names used as keyterms, the focus goal, and text to be spoken.
 - **Sent to ElevenLabs, only if the user picks it:** for speech to text, the audio and keyterms, including the user's words. For text to speech, the text to be spoken.
-- **Sent to the backup model's company, only if the user picks one:** hard commands, and the names, folders and dates of possible files, up to 300. Never what is in them.
-- **Stays on the Mac:** command history (can be turned off or cleared), the Later list, file names found by search (unless there is a backup model) and timing logs. The user's words are sent as keyterms.
+- **Sent to the chosen agent's company, unless agents are off:** commands that are not exact, with the names of apps, projects and what is playing. When it has to choose a file, the names, folders and dates of possible files, up to 300. Never what is in them. For tasks, see SPEC-agents.md.
+- **Stays on the Mac:** command history (can be turned off or cleared), the Later list, file names found by search (unless an agent has to choose one) and timing logs. The user's words are sent as keyterms.
 - Recordings are kept in memory and dropped once the command finishes.
 - The API keys are stored in Keychain and never printed, logged or returned by the CLI.
 

@@ -30,6 +30,12 @@ enum MediaControl {
         return .nothingToControl
     }
 
+    /// What is playing or paused, so an agent can tell what "stop" is about.
+    static func playing() async -> DecisionState.Playing? {
+        guard let pid = await NowPlaying.currentApp(), let app = NSRunningApplication(processIdentifier: pid), let name = app.localizedName else { return nil }
+        return .init(player: name, isPaused: !AudioOutput.isPlaying(app.bundleIdentifier ?? ""))
+    }
+
     /// Every open browser, starting with the default one.
     private static func browsers() -> [NSRunningApplication] {
         let page = SearchURL.site(.youtube, ""), workspace = NSWorkspace.shared

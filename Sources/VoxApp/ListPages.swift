@@ -77,9 +77,12 @@ struct HistoryPage: View {
             }
         }
         .confirmationDialog(L("Clear all history?"), isPresented: $confirmsClear) {
-            Button(L("Clear history"), role: .destructive) { model.library.clearHistory() }
+            Button(L("Clear history"), role: .destructive) {
+                model.library.clearHistory()
+                model.onClearTasks()
+            }
         } message: {
-            Text(L("Your words and Later list stay."))
+            Text(L("Finished tasks go too. Your words and Later list stay."))
         }
     }
 

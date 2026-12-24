@@ -71,7 +71,7 @@ public enum AnswerLanguage: String, CaseIterable, Identifiable, Sendable {
         nahi nahin wala wali wale liye lagao laga dikhao dikha bolo dhoondo dhundo yeh woh aaj abhi accha acha ahe
         """.split(separator: " ").map(String.init))
 
-    private var name: String {
+    var name: String {
         switch self {
         case .spoken: "the user's language"
         case .hinglish: "Hinglish (everyday Hindi in English letters, never Devanagari)"

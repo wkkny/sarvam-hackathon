@@ -70,19 +70,30 @@ enum PillState {
     case offer(String, Choice)
     case hint(String)
     case agent(AgentMessage)
+    /// The newest running task, from `PillModel.tasks`, so it keeps up by itself.
+    case tasks
+    /// `needsClick` is for commands that speech must not approve.
+    case permission(AgentTask, PermissionRequest, needsClick: Bool)
+    case taskResult(AgentTask)
     case failure(String)
+
+    /// Asks before opening an app whose name is not quite what was said. Return says yes, and any other key says no.
+    static func confirm(_ app: InstalledApp, open: @escaping () -> Void) -> Self {
+        .offer(L("Open %@?", app.name), Choice(title: L("Open"), icon: NSWorkspace.shared.icon(forFile: app.url.path), run: open))
+    }
 
     /// How long to stay on screen. Nil means until the user or the next state ends it.
     var lifetime: Duration? {
         switch self {
-        case .hidden, .listening, .live, .choices: nil
+        case .hidden, .listening, .live, .choices, .permission: nil
         case .result, .hint: .seconds(2)
-        case .failure: .seconds(4)
+        case .failure, .tasks: .seconds(4)
         case .notice: .seconds(6)
         case .summary(let lines, _): .seconds(max(3, Double(lines.reduce(0) { $0 + $1.text.count }) / 12))
         case .offer: .seconds(8)
         // Roughly reading speed, with a floor.
         case .answer(let text, _): .seconds(max(6, Double(text.count) / 12))
+        case .taskResult(let task): .seconds(max(8, Double((task.summary ?? task.result ?? "").count) / 12))
         // A question waits for its reply. The agent decides for how long.
         case .agent(let message): message.isQuestion ? nil : .seconds(max(6, Double(message.text.count) / 12))
         }
@@ -97,16 +108,19 @@ enum PillState {
     }
 
     /// Esc works in every app while the pill is up. A question can wait for minutes, and other apps need Esc,
-    /// so only its close button dismisses it.
+    /// so only its close button dismisses it. A task's progress was not asked for, so it takes no keys either.
     var takesEscape: Bool {
-        if case .agent(let message) = self { return !message.isQuestion }
-        return true
+        switch self {
+        case .agent(let message): !message.isQuestion
+        case .tasks, .permission: false
+        default: true
+        }
     }
 
     /// Whether something the user did not ask for may take its place.
     var canBeReplaced: Bool {
         switch self {
-        case .hidden, .result, .hint: true
+        case .hidden, .result, .hint, .tasks: true
         default: false
         }
     }
@@ -124,6 +138,10 @@ enum PillState {
         case .offer: "offer"
         case .hint: "hint"
         case .agent(let message): "agent \(message.id)"
+        case .tasks: "tasks"
+        // Agents number their questions, so two tasks can both have a question 1.
+        case .permission(let task, let request, _): "permission \(task.id) \(request.id)"
+        case .taskResult(let task): "task \(task.id)"
         case .failure: "failure"
         }
     }
@@ -144,6 +162,10 @@ final class PillModel {
     var isDictating = false
     /// The question the user is replying to, while they speak.
     var replyingTo: AgentMessage?
+    /// The task whose permission question the user is answering, while they speak.
+    var answering: AgentTask?
+    /// Every task Vox knows, in any order. The pill and the Tasks page both read this.
+    var tasks: [AgentTask] = []
     /// Such as "fn".
     var shortcut = ""
     var secondsLeft: Int?
@@ -153,6 +175,13 @@ final class PillModel {
     @ObservationIgnored var frame = CGRect.zero
     @ObservationIgnored var onDismiss: () -> Void = {}
     @ObservationIgnored var onOpen: (AgentMessage) -> Void = { _ in }
+    @ObservationIgnored var onStopTask: (AgentTask.ID) -> Void = { _ in }
+    /// True means allow. Only ever called by a click.
+    @ObservationIgnored var onAnswerPermission: (AgentTask.ID, PermissionRequest, Bool) -> Void = { _, _, _ in }
+    @ObservationIgnored var onOpenTask: (AgentTask.ID) -> Void = { _ in }
     @ObservationIgnored var onDrag: () -> Void = {}
     @ObservationIgnored var onDrop: (CGSize) -> Void = { _ in }
+
+    /// The newest running task, or the newest one if they have all ended.
+    var shownTask: AgentTask? { tasks.max { ($0.isActive ? 1 : 0, $0.started) < ($1.isActive ? 1 : 0, $1.started) } }
 }

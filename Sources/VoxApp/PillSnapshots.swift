@@ -27,6 +27,7 @@ enum PillSnapshots {
         ]
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         writeAgents(to: folder)
+        writeTasks(to: folder)
         for (name, state) in states {
             let model = PillModel()
             model.level = -22
@@ -61,24 +62,14 @@ enum PillSnapshots {
             model.isExpanded = isExpanded
             model.replyingTo = reply == nil ? nil : message
             model.state = reply.map { .live($0) } ?? .agent(message)
-            // A window, because scrolling text is not drawn by ImageRenderer.
-            let view = NSHostingView(rootView: PillView(model: model).background(Color(white: 0.85)))
-            let window = NSWindow(contentRect: .init(x: -5000, y: -5000, width: 520, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
-            window.isReleasedWhenClosed = false
-            window.contentView = view
-            window.orderFrontRegardless()
-            RunLoop.main.run(until: .now + 0.5)
-            guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
-            view.cacheDisplay(in: view.bounds, to: rep)
-            try? rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "\(name).png"))
-            window.orderOut(nil)
+            draw(model, to: folder.appending(path: "\(name).png"))
         }
         // The app has settled the shortcut for this Mac by now. Start again, as someone new to Vox.
         print("this Mac", TalkShortcut.saved(for: .command).description)
         UserDefaults.standard.removeObject(forKey: "talkShortcut")
         let trigger = TalkTrigger()
         print("new user", TalkShortcut.saved(for: .command).description)
-        let appModel = AppModel(library: Library(file: nil), setup: ShortcutSetup(trigger: trigger, for: .command), dictation: ShortcutSetup(trigger: trigger, for: .dictation), pill: PillModel(), hasKey: true, micStatus: .authorized)
+        let appModel = AppModel(library: Library(file: nil), setup: ShortcutSetup(trigger: trigger, for: .command), dictation: ShortcutSetup(trigger: trigger, for: .dictation), pill: PillModel(), hasKey: true, micStatus: .authorized, projects: ProjectStore(isSaved: false))
         let window = MainWindow.make(appModel)
         window.appearance = NSAppearance(named: .darkAqua)
         window.setFrameOrigin(.init(x: -5000, y: -5000))
@@ -90,6 +81,82 @@ enum PillSnapshots {
             try? rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "25-message.png"))
         }
         window.orderOut(nil)
+    }
+
+    /// In a window, because scrolling text is not drawn by ImageRenderer.
+    private static func draw(_ model: PillModel, to file: URL) {
+        let view = NSHostingView(rootView: PillView(model: model).background(Color(white: 0.85)))
+        let window = NSWindow(contentRect: .init(x: -5000, y: -5000, width: 520, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        window.contentView = view
+        window.orderFrontRegardless()
+        RunLoop.main.run(until: .now + 0.5)
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: file)
+        window.orderOut(nil)
+    }
+
+    private static let vox = Project(folder: URL(filePath: "/Users/me/Code/vox"))
+    private static let longProject = Project(folder: URL(filePath: "/Users/me/Code/customer-portal-frontend-redesign-2026-experimental"))
+    private static let tests = PermissionRequest(id: "1", kind: .command("swift test --parallel"), reason: "Run the tests")
+    private static let longCommand = "find . -name '*.swift' -not -path './.build/*' -print0 | xargs -0 grep -n 'LoginSession' | " + (1...9).map { "sed -e 's/session_\($0)/token_\($0)/g' -e '/^ *$/d' | " }.joined()
+        + "sort --unique > /tmp/vox-login-report.txt && curl --fail --silent --data-binary @/tmp/vox-login-report.txt https://reports.example.com/upload/LAST"
+
+    private static let taskReport = "## What changed\n\nThe **login** page now refreshes its `Session` before it checks the password.\n\n- Fixed the expired token\n- Added a test for it\n\n```\nswift test --parallel\n```\n\nAll 41 tests pass."
+    /// One of each kind, newest first.
+    private static var tasks: [AgentTask] {
+        func ago(_ minutes: Double) -> Date { .now.addingTimeInterval(-minutes * 60) }
+        return [
+            .init(agent: .claude, project: vox, size: .big, request: "Login ka bug theek karo aur tests chala do", state: .working, activity: .editing("/Users/me/Code/vox/Sources/VoxApp/LoginSession.swift"), started: ago(1.4)),
+            .init(agent: .codex, project: longProject, size: .big, request: "Is branch ko review karo, aur batao ki kya production mein bhejne se pehle kuch aur theek karna chahiye, khaas kar payment wale page par, jahan pichhle hafte do baar error aaya tha", state: .waiting(tests), started: ago(6)),
+            .init(agent: .claude, project: vox, size: .big, request: "Dark mode add karo", state: .queued, started: ago(6.5)),
+            .init(agent: .claude, project: vox, size: .big, request: "Session expire hone wala bug theek karo", state: .finished(.done), sessionID: "b1c2", result: taskReport, summary: "Login bug theek ho gaya, aur saare 41 tests pass ho gaye.",
+                  changedFiles: ["/Users/me/Code/vox/Sources/VoxApp/LoginSession.swift", "Tests/LoginTests.swift"], answered: [.init(request: tests, allowed: true), .init(request: .init(id: "2", kind: .command(longCommand)), allowed: false)],
+                  tokens: .init(input: 47_200, output: 1_900), started: ago(40), ended: ago(36.2)),
+            .init(agent: .openCode, project: vox, size: .small, request: "fn key kaunsi file mein hai?", state: .finished(.failed(.quit)), sessionID: "b1c2", started: ago(75), ended: ago(74.9)),
+            .init(agent: .claude, project: nil, size: .lookUp, request: "Aaj ka cricket score kya hai?", state: .finished(.stopped), started: ago(3000), ended: ago(2999)),
+        ]
+    }
+
+    private static func writeTasks(to folder: URL) {
+        func task(_ state: AgentTask.State, _ project: Project = vox, agent: CodingAgent = .claude, summary: String? = nil, result: String? = nil) -> AgentTask {
+            .init(agent: agent, project: project, size: .big, request: "", state: state, result: result, summary: summary)
+        }
+        func ask(_ kind: PermissionRequest.Kind, _ reason: String? = nil) -> PermissionRequest { .init(id: "1", kind: kind, reason: reason) }
+        var running = tasks[0]
+        running.activity = .running("swift test --parallel --filter LoginSessionTests\n  --enable-code-coverage")
+        let long = AgentTask(agent: .openCode, project: longProject, size: .big, request: "", state: .working, activity: .searchingWeb("how to refresh an expired session token in SwiftUI"))
+        let summary = String(repeating: "The login page now refreshes its session before it checks the password, and all of the tests pass. ", count: 7)
+        let figma = InstalledApp(name: "Notes", url: URL(filePath: "/System/Applications/Notes.app"))
+        let states: [(String, PillState, [AgentTask])] = [
+            ("40-task", .tasks, [running]), ("41-tasks", .tasks, tasks), ("42-task-long", .tasks, [long] + tasks.prefix(2)), ("43-task-waiting", .tasks, [tasks[1]]),
+            ("44-permission", .permission(tasks[0], tests, needsClick: false), []),
+            ("45-permission-click", .permission(tasks[0], ask(.command("git push --force origin main"), "Publish the fix"), needsClick: true), []),
+            ("46-permission-long", .permission(long, ask(.command(longCommand), "Collect every use of the login session and send the report to the team, so that it can be checked before the release"), needsClick: true), []),
+            ("47-permission-tool", .permission(tasks[1], ask(.other(tool: "mcp__linear__create_issue", input: "{\"title\": \"Login fails\"}")), needsClick: false), []),
+            ("48-permission-hidden", .permission(tasks[0], ask(.command("echo safe\u{202E}lmth.x mr\u{1B}[8m; ls")), needsClick: false), []),
+            ("49-permission-file", .permission(tasks[0], ask(.read(path: "/Users/me/.ssh/config")), needsClick: false), []),
+            ("50-result", .taskResult(tasks[3]), []), ("51-result-long", .taskResult(task(.finished(.done), longProject, summary: summary)), []),
+            ("52-result-failed", .taskResult(task(.finished(.failed(.quit)))), []),
+            ("53-result-failed-long", .taskResult(task(.finished(.failed(.other("API Error: 529 Overloaded"))), longProject, agent: .codex, summary: "2 of the 41 tests fail.")), []),
+            ("54-result-plain", .taskResult(task(.finished(.done), result: "The **fn** key is handled in `Shortcuts.swift`.")), []),
+            ("55-open-app", .confirm(figma) {}, []), ("56-open-app-choices", .choices(L("Open %@?", "Notes"), [Choice(title: "Yes") {}, Choice(title: "No") {}]), []),
+            ("57-answering", .live("Haan, kar do"), []),
+        ]
+        for (name, state, tasks) in states {
+            let model = PillModel()
+            model.shortcut = "Right ⌥"
+            model.level = -22
+            model.tasks = tasks
+            model.isSpeaking = name == "50-result"
+            model.answering = name == "57-answering" ? running : nil
+            model.state = state
+            draw(model, to: folder.appending(path: "\(name).png"))
+        }
+        // The folder name tries to run something. Check the quoting by eye.
+        print(TerminalSession.script(URL(filePath: "/usr/local/bin/claude"), .claude, session: "b1c2-d3", in: URL(filePath: "/tmp/it's $(touch x); `y`")) ?? "none")
+        print("bad session", TerminalSession.script(URL(filePath: "/bin/x"), .codex, session: "--yolo", in: vox.folder) ?? "refused")
     }
 
     /// Draws the window at each step of changing the shortcut, by sending it key events directly.
@@ -164,6 +231,7 @@ enum PillSnapshots {
             ("Kal ki meeting shaam 5 baje kar dete hain, theek hai?", .dictation, L("Pasted"), 184, 33), ("Search Blaxel pricing", .web, "Searched the web", 291, 41), ("Baad mein yaad dilana, book tickets", .later, "Saved for later", 274, 58),
             ("Open the Blaxel dashboard", .unknown, "No app called Blaxel", nil, 1500), ("YouTube pe Arijit live", .site, "Searched YouTube", 155, 1530),
         ]
+        AgentSettings.shared.makeUp(installed: [.claude, .codex], [.claude: .ready, .codex: .failed(.notSignedIn)], models: ["sonnet", "haiku", "opus"])
         for (name, isEmpty) in [("full", false), ("light", false), ("empty", true)] {
             let library = Library(file: nil)
             if !isEmpty {
@@ -175,7 +243,11 @@ enum PillSnapshots {
                 for word in [Word("Kubernetes"), Word("standup", shortFor: "Slack"), Word("Aarohi Deshmukh")] { library.add(word!) }
             }
             let trigger = TalkTrigger()
-            let model = AppModel(library: library, setup: ShortcutSetup(trigger: trigger, for: .command), dictation: ShortcutSetup(trigger: trigger, for: .dictation), pill: PillModel(), hasKey: !isEmpty, micStatus: isEmpty ? .notDetermined : .authorized)
+            let model = AppModel(library: library, setup: ShortcutSetup(trigger: trigger, for: .command), dictation: ShortcutSetup(trigger: trigger, for: .dictation), pill: PillModel(), hasKey: !isEmpty, micStatus: isEmpty ? .notDetermined : .authorized, projects: ProjectStore(isSaved: false))
+            if !isEmpty {
+                model.tasks = tasks
+                model.projects.add([vox, longProject])
+            }
             model.hasElevenLabsKey = !isEmpty
             model.macOSUsesFn = isEmpty
             // One window for every page, as in the app, so anything that moves between pages shows up here.
@@ -192,6 +264,14 @@ enum PillSnapshots {
                 view.cacheDisplay(in: view.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: folder.appending(path: "page-\(name)-\(page.rawValue).png"))
             }
+            if !isEmpty {
+                for (index, title) in [(1, "waiting"), (3, "done"), (4, "failed")] {
+                    model.show(task: model.tasks[index].id)
+                    shoot(window, to: folder.appending(path: "page-\(name)-task-\(title).png"))
+                }
+                model.showProjects()
+                shoot(window, to: folder.appending(path: "page-\(name)-projects.png"))
+            }
             // Change the theme with the window open, as in Settings, so a view that misses the change shows up here.
             if name != "empty" {
                 for theme in Theme.allCases {
@@ -207,6 +287,13 @@ enum PillSnapshots {
             }
             window.orderOut(nil)
         }
+    }
+
+    private static func shoot(_ window: NSWindow, to file: URL) {
+        RunLoop.main.run(until: .now + 0.7)
+        guard let view = window.contentView?.superview, let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
+        view.cacheDisplay(in: view.bounds, to: rep)
+        try? rep.representation(using: .png, properties: [:])?.write(to: file)
     }
 
     private static func scrollViews(in view: NSView) -> [NSScrollView] {

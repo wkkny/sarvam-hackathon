@@ -53,6 +53,8 @@ public enum AgentEvent: Equatable, Sendable {
     case started(sessionID: String)
     case activity(AgentActivity)
     case needsPermission(PermissionRequest)
+    /// The agent no longer needs an answer to the request with this ID.
+    case withdrawn(String)
     /// Text for the user. The last one before `finished` is the result.
     case message(String)
     case finished(AgentOutcome, TokenUse?)

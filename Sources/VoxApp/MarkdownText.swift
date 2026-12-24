@@ -70,7 +70,7 @@ struct MarkdownText: View {
         return blocks
     }
 
-    private static func inline(_ text: String) -> AttributedString {
+    static func inline(_ text: String) -> AttributedString {
         guard var result = try? AttributedString(markdown: text, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)) else { return .init(text) }
         for run in result.runs.reversed() {
             guard let link = run.link else { continue }

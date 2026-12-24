@@ -12,6 +12,7 @@ final class CommandController {
     private var speech: Task<Void, Never>?
     private var onSpoken: ((Bool) -> Void)?
     private let inbox: AgentInbox
+    let desk: AgentDesk
     var openMessage: (HistoryItem) -> Void = { _ in }
     private let openSettings: () -> Void
     private let trigger: TalkTrigger
@@ -31,6 +32,10 @@ final class CommandController {
     /// The recording in progress. Live text from an older one is ignored.
     private var recordingID = UUID()
     private var router: GuessingRouter?
+    /// Looked up while the user speaks, because macOS can take a moment to say.
+    private var playing: Task<DecisionState.Playing?, Never>?
+    /// An agent's question about the last command. The next command may be the reply.
+    private var asked: (about: DecisionState.Asked, at: Date)?
     private var liveText = ""
     private var timing = Timing()
 
@@ -38,6 +43,11 @@ final class CommandController {
         self.trigger = trigger
         self.pill = pill
         inbox = AgentInbox(pill: pill)
+        #if DEBUG
+        desk = AgentDesk(pill: pill, model: model, file: Rehearsal.isOn ? nil : TaskCenter.history)
+        #else
+        desk = AgentDesk(pill: pill, model: model)
+        #endif
         self.model = model
         self.openSettings = openSettings
     }
@@ -53,7 +63,8 @@ final class CommandController {
             // Whatever covered an agent's message has gone. Let the pill finish shrinking first.
             Task {
                 try? await Task.sleep(for: .milliseconds(350))
-                self?.inbox.showNext()
+                guard let self else { return }
+                if !self.desk.showNext() { self.inbox.showNext() }
             }
         }
         pill.onTakesEscape = { [weak self] in
@@ -69,10 +80,23 @@ final class CommandController {
         KeyboardShortcuts.onKeyDown(for: .cancel) { [weak self] in self?.cancel() }
         KeyboardShortcuts.onKeyDown(for: .cancelWhileHeld) { [weak self] in self?.cancel() }
         startInbox()
+        startDesk()
+        Task { await AgentSettings.shared.decider() }
         appScan = Task { apps = await Task.detached { AppIndex.scan() }.value }
     }
 
     func reloadKey() { clients = KeyStore.sarvam.load().map { SpeechClients(SarvamClient(key: $0)) } }
+
+    #if DEBUG
+    /// Enough to run typed commands, without shortcuts, the microphone or sound.
+    func rehearse(speak: @escaping (String) -> Void) {
+        reloadKey()
+        startDesk()
+        desk.speak = { text, language in speak("[\(language)] \(text)") }
+        pill.onHidden = { [weak self] in Task { self?.desk.showNext() } }
+        appScan = Task { apps = await Task.detached { AppIndex.scan() }.value }
+    }
+    #endif
 
     // MARK: Shortcut
 
@@ -83,6 +107,8 @@ final class CommandController {
         if earlier == nil { command?.cancel() }
         // Only the talk shortcut answers an agent. A question that dictation covers comes back afterwards.
         let question = purpose == .command ? inbox.questionToAnswer : nil
+        let approval = purpose == .command ? desk.questionToAnswer : nil
+        desk.dismissAwaited(stops: false)
         // First, so the microphone does not hear Vox.
         stopSpeaking()
         guard let client, let clients else {
@@ -98,6 +124,7 @@ final class CommandController {
         self.purpose = purpose
         pill.model.isDictating = purpose == .dictation
         pill.model.replyingTo = question
+        pill.model.answering = approval?.task
         pill.show(.listening(isReady: false))
         // The pill may already have been up for the other shortcut, whose keys go with Esc.
         CancelShortcut.setEnabled(true, whileHolding: trigger.shortcut(for: purpose))
@@ -109,14 +136,19 @@ final class CommandController {
         )
         let words = WordBook(model.library.words)
         // A reply goes back to the agent as it is, and a dictation is typed as it is, so there is nothing to route.
-        let router = question == nil && purpose == .command ? GuessingRouter(router: Router(client: client, answersIn: .saved), words: words) : nil
+        let router = question == nil && approval == nil && purpose == .command ? GuessingRouter(router: Router(client: client, answersIn: .saved), words: words) : nil
         self.router = router
         let id = UUID()
         recordingID = id
         liveText = ""
         let transcriber = Transcriber(service: clients.listener, keyterms: Keyterms.list(for: apps, words: model.library.words))
         Task { await clients.warmUp() }
-        if purpose == .command, question == nil { Task { await BackupAgent.shared.helper()?.warmUp() } }
+        if router != nil {
+            Task { await AgentSettings.shared.decider()?.warmUp() }
+            playing = Task { await MediaControl.playing() }
+            // Apps come and go while Vox is open.
+            Task { apps = await Task.detached { AppIndex.scan() }.value }
+        }
         command = Task { [weak self] in
             do {
                 let transcript = try await transcriber.transcribe(audio) { text in
@@ -129,6 +161,11 @@ final class CommandController {
                 } else if let question {
                     try Task.checkCancellation()
                     self?.reply(words.correct(transcript), to: question)
+                } else if let approval {
+                    try Task.checkCancellation()
+                    self?.endRecording()
+                    self?.pill.model.answering = nil
+                    self?.desk.reply(words.correct(transcript), to: approval)
                 } else if let router {
                     try await self?.run(words.correct(transcript), with: router)
                 }
@@ -143,9 +180,10 @@ final class CommandController {
     private func keyUp() {
         guard isRecording else { return }
         guard timing.sinceStart > .milliseconds(250) else {
-            let isReply = pill.model.replyingTo != nil
+            let isReply = pill.model.replyingTo != nil || pill.model.answering != nil
             cancel()
-            if !isReply { pill.show(.hint(L("Hold to talk"))) }
+            // A tap also brings back what the agents are doing.
+            if !isReply { pill.show(desk.center.tasks.contains(where: \.isActive) ? .tasks : .hint(L("Hold to talk"))) }
             return
         }
         isRecording = false
@@ -153,7 +191,8 @@ final class CommandController {
         timing.mark(.keyUp)
         recorder.stop()
         pill.model.isWorking = true
-        if let router, !liveText.isEmpty { Task { [liveText] in await router.prepare(liveText) } }
+        // Sarvam gets a head start only when it does the routing.
+        if let router, !liveText.isEmpty, AgentSettings.shared.agent == nil { Task { [liveText] in await router.prepare(liveText) } }
     }
 
     private func askForMicrophone() {
@@ -171,13 +210,15 @@ final class CommandController {
     }
 
     /// Runs a command typed in the window, or repeated from history.
-    private func run(typed text: String) {
+    func run(typed text: String) {
         guard let client, !isRecording else { return }
         command?.cancel()
         stopSpeaking()
         isSpoken = false
         pill.model.isDictating = false
         pill.model.replyingTo = nil
+        pill.model.answering = nil
+        desk.dismissAwaited(stops: false)
         timing = Timing()
         let words = WordBook(model.library.words)
         let router = GuessingRouter(router: Router(client: client, answersIn: .saved), words: words)
@@ -217,9 +258,11 @@ final class CommandController {
         if let router { Task { await router.cancel() } }
         router = nil
         endRecording()
-        if pill.model.replyingTo != nil {
+        desk.dismissAwaited(stops: true)
+        if pill.model.replyingTo != nil || pill.model.answering != nil {
             // Stops only the reply. The question comes back, and closing it again dismisses it.
             pill.model.replyingTo = nil
+            pill.model.answering = nil
             pill.hide()
         } else if case .agent(let message) = pill.model.state {
             pill.hide()
@@ -266,6 +309,7 @@ final class CommandController {
         command?.cancel()
         endRecording()
         pill.model.replyingTo = nil
+        pill.model.answering = nil
         pill.show(.failure(L(error.message)))
         if error.isKeyProblem { openSettings() }
     }
@@ -284,7 +328,7 @@ final class CommandController {
         liveText = text
         // The last live text often arrives just after key up, and is the best one to guess from.
         guard isRecording else {
-            if let router { Task { await router.prepare(text) } }
+            if let router, AgentSettings.shared.agent == nil { Task { await router.prepare(text) } }
             return
         }
         timing.mark(.firstPartial)
@@ -298,10 +342,11 @@ final class CommandController {
         // The recording may still be open if Sarvam answered early.
         timing.mark(.transcript)
         pill.show(.live(transcript))
-        let plan: Plan
+        let plan: Plan, byAgent: Bool
         do {
             let result = try await route(transcript, with: router)
             plan = result.plan
+            byAgent = result.byAgent
             timing.guessed = result.guessed
         } catch {
             try Task.checkCancellation()
@@ -314,28 +359,61 @@ final class CommandController {
         try Task.checkCancellation()
         timing.mark(.route)
         if let action = plan.actions.first, plan.actions.count == 1, plan.missed == 0 {
-            try await perform(action, transcript: transcript)
+            try await perform(action, transcript: transcript, byAgent: byAgent)
         } else {
-            try await perform(plan.actions, missed: plan.missed, transcript: transcript)
+            try await perform(plan.actions, missed: plan.missed, transcript: transcript, byAgent: byAgent)
         }
     }
 
-    /// Sarvam works out the command. If it can't, or leaves part out, the backup model tries.
-    private func route(_ command: String, with router: GuessingRouter) async throws -> (plan: Plan, guessed: Bool) {
-        do {
-            let result = try await router.route(command)
-            guard result.plan.missed > 0, result.plan.actions.count < Plan.limit,
-                  let plan = try? await BackupAgent.shared.helper()?.route(command, answersIn: .saved), plan.missed == 0 else { return result }
-            return (plan, false)
-        } catch {
-            guard !Task.isCancelled, [.invalidReply, .server(0)].contains(VoxError(error)),
-                  let plan = try? await BackupAgent.shared.helper()?.route(command, answersIn: .saved) else { throw error }
-            return (plan, false)
+    /// Exact commands need no AI. An agent works out the rest, and Sarvam if there is no agent or it fails.
+    private func route(_ command: String, with router: GuessingRouter) async throws -> (plan: Plan, byAgent: Bool, guessed: Bool) {
+        await appScan?.value
+        let tasks = desk.center.tasks
+        if let action = ExactCommands.action(for: command, apps: apps, taskRunning: tasks.contains(where: \.isActive)) { return (Plan(actions: [action]), false, false) }
+        if let decider = await AgentSettings.shared.decider() {
+            let playing = if let playing { await playing.value } else { await MediaControl.playing() }
+            let asked = asked.flatMap { $0.at.timeIntervalSinceNow > -60 ? $0.about : nil }
+            self.playing = nil
+            self.asked = nil
+            let state = DecisionState(apps: apps, front: NSWorkspace.shared.frontmostApplication?.localizedName, playing: playing,
+                                      projects: model.projects.projects.map(\.name), latestTask: tasks.first { $0.project != nil }, asked: asked)
+            do {
+                return (try await decider.decide(WordBook(model.library.words).expand(command), state: state, language: .saved), true, false)
+            } catch {
+                try Task.checkCancellation()
+                NSLog("Vox: the agent couldn't work out a command: \(VoxError(error).message)")
+            }
         }
+        let result = try await router.route(command)
+        return (result.plan, false, result.guessed)
+    }
+
+    private enum AppPick { case open(InstalledApp), confirm(InstalledApp), several([InstalledApp]), missing(String) }
+
+    /// An agent picks from the list of apps, so its choice is checked against what the user said. Otherwise the name is as spoken.
+    private func pick(_ name: String, saidIn command: String, byAgent: Bool) -> AppPick {
+        if byAgent {
+            return switch apps.check(name, saidIn: WordBook(model.library.words).expand(command)) {
+            case .open(let app): .open(app)
+            case .confirm(let app): .confirm(app)
+            case .notInstalled(let name): .missing(name)
+            }
+        }
+        if let app = apps.exact(name) { return .open(app) }
+        let matches = apps.matches(name)
+        return matches.isEmpty ? .missing(name) : matches.count == 1 ? .open(matches[0]) : .several(matches)
     }
 
     /// Runs several actions in the order they were said, then reports on all of them together.
-    private func perform(_ actions: [Action], missed: Int, transcript: String) async throws {
+    private func perform(_ actions: [Action], missed: Int, transcript: String, byAgent: Bool = false) async throws {
+        // An agent's own work, and questions, come after everything that can be done now.
+        let later = actions.filter(\.isForAgents)
+        let actions = actions.filter { !$0.isForAgents }
+        guard !actions.isEmpty || missed > 0 else {
+            // The pill belongs to the first one.
+            for (index, action) in later.enumerated() { try await perform(action, transcript: transcript, quietly: index > 0) }
+            return
+        }
         // An app the user still has to pick holds its place with nil.
         var lines: [ResultLine?] = [], opened: [String] = [], unclear: [(line: Int, matches: [InstalledApp])] = [], answers: [(text: String, language: String?)] = []
         var fileChoices: [(Int, [FileMatch])] = []
@@ -343,20 +421,22 @@ final class CommandController {
             try Task.checkCancellation()
             switch action {
             case .openApp(let name):
-                let matches = apps.matches(name)
-                switch matches.count {
-                case 0: lines.append(.init(kind: .app, text: L("No app called %@", name), isFailure: true))
-                case 1:
-                    open(matches[0])
-                    opened.append(matches[0].name)
-                    lines.append(.opened(matches[0]))
-                default:
+                switch pick(name, saidIn: transcript, byAgent: byAgent) {
+                case .missing(let name): lines.append(.init(kind: .app, text: L("%@ isn't installed", name), isFailure: true))
+                case .open(let app):
+                    open(app)
+                    opened.append(app.name)
+                    lines.append(.opened(app))
+                case .confirm(let app):
+                    unclear.append((lines.count, [app]))
+                    lines.append(nil)
+                case .several(let matches):
                     unclear.append((lines.count, matches))
                     lines.append(nil)
                 }
             case .findFile(let query, let type, let modified):
                 let search = FileSearch(query, type: type, modified: modified)
-                let result = await search.run(for: transcript, backup: await BackupAgent.shared.helper())
+                let result = await search.run(for: transcript, backup: await AgentSettings.shared.helper())
                 try Task.checkCancellation()
                 if result.files.isEmpty {
                     let message = result.denied ? L("Allow folder access") : !result.finished ? L("Search incomplete") : L("No matching file: %@", search.terms)
@@ -389,6 +469,7 @@ final class CommandController {
             }
             let speech = answers.map(\.text).joined(separator: " ")
             if !speakAnswer(speech, language: answers.first?.language) { timing.save() }
+            if !later.isEmpty { command = Task { for action in later { try? await perform(action, transcript: transcript, quietly: true) } } }
         }
         /// Everything clear is done. Ask about the rest one at a time.
         func askNext() {
@@ -461,7 +542,7 @@ final class CommandController {
         }
     }
 
-    private func perform(_ action: Action, transcript: String) async throws {
+    private func perform(_ action: Action, transcript: String, byAgent: Bool = false, quietly: Bool = false) async throws {
         switch action {
         case .playOnSpotify(let query):
             let line = Self.line(for: try await Spotify.play(query), query)
@@ -475,13 +556,13 @@ final class CommandController {
         case .siteSearch(let site, let query):
             open(SearchURL.site(site, query), title: L("Searched %@", site.name), kind: .site, transcript)
         case .openApp(let name):
-            let matches = apps.matches(name)
-            switch matches.count {
-            case 0:
-                record(transcript, .unknown, L("No app called %@", name))
-                offerSearch(L("No app called %@", name), for: transcript)
-            case 1: launch(matches[0], transcript, timed: true)
-            default:
+            switch pick(name, saidIn: transcript, byAgent: byAgent) {
+            case .missing(let name):
+                record(transcript, .unknown, L("%@ isn't installed", name))
+                offerSearch(L("%@ isn't installed", name), for: transcript)
+            case .open(let app): launch(app, transcript, timed: true)
+            case .confirm(let app): pill.show(.confirm(app) { [weak self] in self?.launch(app, transcript, timed: false) })
+            case .several(let matches):
                 pill.show(.choices(L("Which app?"), matches.map { app in
                     Choice(title: app.name, icon: NSWorkspace.shared.icon(forFile: app.url.path)) { [weak self] in
                         self?.launch(app, transcript, timed: false)
@@ -502,8 +583,15 @@ final class CommandController {
             finish(.result(.media, line.text, elapsed))
         case .findFile: try await perform([action], missed: 0, transcript: transcript)
         case .startFocus: pill.show(.hint(L("Focus sessions are coming soon")))
-        // Connected once the task engine is in.
-        case .lookUp, .work, .controlTask, .askUser: break
+        case .lookUp(let query):
+            // Only Claude Code can look things up so far. Without it, the browser can.
+            guard AgentSettings.shared.installed.contains(.claude) else { return try await perform(.webSearch(query: query), transcript: transcript) }
+            desk.start(.init(task: query, size: .lookUp), said: transcript, quietly: quietly)
+        case .work(let request): desk.start(request, quietly: quietly)
+        case .controlTask(let command, let agent): desk.control(command, agent)
+        case .askUser(let question):
+            asked = (.init(command: transcript, question: question), .now)
+            try await perform(.answer(text: question, language: AnswerLanguage.saved.voiceTag(for: question)), transcript: transcript)
         case .rememberWord(let word):
             let elapsed = timing.mark(.action)
             model.library.add(word)
@@ -582,6 +670,20 @@ final class CommandController {
             speech?.cancel()
             endSpeech(wasHeard: true)
             pill.hide()
+        }
+    }
+
+    private func startDesk() {
+        desk.client = { [weak self] in self?.client }
+        desk.isBusy = { [weak self] in self?.inbox.isBusy() ?? true }
+        desk.stopSpeaking = { [weak self] in self?.stopSpeaking() }
+        desk.openProjects = { [weak self] in
+            self?.model.goesToProjects = true
+            self?.openSettings()
+        }
+        desk.speak = { [weak self] text, language in
+            guard let self, UserDefaults.standard.object(forKey: Speaker.agentKey) as? Bool ?? true, let clients, let voice = Voice(for: text, language: language) else { return }
+            speak(clients.speech(text, voice: voice))
         }
     }
 
@@ -684,7 +786,8 @@ final class CommandController {
             let command = words.correct(text)
             do {
                 let router = GuessingRouter(router: Router(client: client, answersIn: .saved), words: words)
-                return await perform(try await route(command, with: router).plan, forAgent: command)
+                let result = try await route(command, with: router)
+                return await perform(result.plan, forAgent: command, byAgent: result.byAgent)
             } catch {
                 return .failure(VoxError(error))
             }
@@ -707,21 +810,22 @@ final class CommandController {
     }
 
     /// Like `perform`, but reports back instead of asking: an agent must never take the user's keyboard.
-    private func perform(_ plan: Plan, forAgent command: String) async -> CLIReply {
+    private func perform(_ plan: Plan, forAgent command: String, byAgent: Bool) async -> CLIReply {
         var parts: [CLIReply] = [], lines: [ResultLine] = []
         // Resolve choices before running any part of an agent's command.
-        var files: [Int: FileMatch] = [:]
+        var files: [Int: FileMatch] = [:], found: [Int: InstalledApp] = [:]
         for (index, action) in plan.actions.enumerated() {
             switch action {
             case .openApp(let name):
-                await appScan?.value
-                let matches = apps.matches(name)
-                if matches.count > 1 {
-                    return .failure(.severalMatches, "Several apps match. Use the full name of one", matches: matches.map(\.name))
+                switch pick(name, saidIn: command, byAgent: byAgent) {
+                case .open(let app): found[index] = app
+                case .confirm(let app): return .failure(.severalMatches, "Not sure which app. Use its full name", matches: [app.name])
+                case .several(let matches): return .failure(.severalMatches, "Several apps match. Use the full name of one", matches: matches.map(\.name))
+                case .missing: break
                 }
             case .findFile(let query, let type, let modified):
                 let search = FileSearch(query, type: type, modified: modified)
-                let result = await search.run(for: command, backup: await BackupAgent.shared.helper())
+                let result = await search.run(for: command, backup: await AgentSettings.shared.helper())
                 guard let file = result.files.first else {
                     if result.denied { return .failure(.notAllowed, "Allow folder access") }
                     if !result.finished { return .failure(.timeout, "Search incomplete") }
@@ -735,7 +839,7 @@ final class CommandController {
             }
         }
         for (index, action) in plan.actions.enumerated() {
-            let (reply, line) = await perform(action, file: files[index])
+            let (reply, line) = await perform(action, file: files[index], app: found[index])
             parts.append(reply)
             if let line { lines.append(line) }
         }
@@ -756,7 +860,7 @@ final class CommandController {
     }
 
     /// The reply is in English for the agent. The line is in the user's language, for the pill and History.
-    private func perform(_ action: Action, file: FileMatch?) async -> (CLIReply, ResultLine?) {
+    private func perform(_ action: Action, file: FileMatch?, app: InstalledApp?) async -> (CLIReply, ResultLine?) {
         func done(_ english: String, _ value: String..., line: ResultLine, url: URL? = nil) -> (CLIReply, ResultLine?) {
             (.init(message: Localizer.fill(english, value), action: line.kind.rawValue, url: url?.absoluteString), line)
         }
@@ -778,10 +882,7 @@ final class CommandController {
             case .notInstalled: failed(.notFound, "Spotify is not installed")
             }
         case .openApp(let name):
-            await appScan?.value
-            let matches = apps.matches(name)
-            guard let app = matches.first else { return failed(.notFound, "No app called \(name)") }
-            guard matches.count == 1 else { return failed(.severalMatches, "Several apps match. Use the full name of one", matches: matches.map(\.name)) }
+            guard let app else { return failed(.notFound, "No app called \(name)") }
             do {
                 _ = try await NSWorkspace.shared.openApplication(at: app.url, configuration: .init())
                 return done("Opened %@", app.name, line: .opened(app))
@@ -805,8 +906,18 @@ final class CommandController {
             guard let outcome = try? await openFile(file) else { return failed(.dismissed, "Cancelled") }
             if outcome.line.isFailure { return failed(.failed, outcome.english) }
             return (.init(message: outcome.english, action: "file"), outcome.line)
-        case .lookUp, .work, .controlTask, .askUser: return failed(.notAvailable, "Not available yet")
+        case .lookUp, .work, .controlTask, .askUser: return failed(.notAllowed, "Only the user can give work to an agent")
         case .startFocus: return failed(.notAvailable, "Vox can't start focus sessions yet")
+        }
+    }
+}
+
+private extension Action {
+    /// Takes over the pill, for a task or a question.
+    var isForAgents: Bool {
+        switch self {
+        case .work, .lookUp, .controlTask, .askUser: true
+        default: false
         }
     }
 }

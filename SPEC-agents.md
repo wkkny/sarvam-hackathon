@@ -1,6 +1,6 @@
 # Working with coding agents
 
-> Status: draft 2, 24 Dec 2026. Adds to [SPEC.md](SPEC.md) and replaces its "Backup model" section. Where the two disagree, this file wins.
+> Status: draft 2, 24 Dec 2026. Adds to [SPEC.md](SPEC.md). Where the two disagree, this file wins.
 
 Give real work to Claude Code, Codex or OpenCode by voice, in your own language, without leaving what you are doing. Vox starts the work, shows it, asks you when the agent needs a decision, and tells you the result aloud.
 
@@ -215,6 +215,8 @@ The shared types are in `AgentContract.swift`. `CodingAgent` and `LineProcess` a
 
 - Look in the folders of the user's login shell, then in the usual install folders.
 - Settings shows each one as **Ready**, **Not signed in** or **Not installed**. "Ready" means it answered a tiny request, sent when the user turns the agent on and not at every launch.
+- Look again each time Settings opens and a task starts, so an agent installed or removed while Vox is open is noticed.
+- An agent older than the version tested in this section shows **Update Claude Code**. It still runs, because it may work.
 - If an agent is not signed in, Vox says to open it in Terminal and sign in there.
 
 ## 8. Agents can use Vox

@@ -54,6 +54,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
             return
         }
+        if Rehearsal.isOn { return Rehearsal.start() }
         #endif
         let pill = PillPanel()
         let model = AppModel(library: Library(), setup: setup, dictation: dictation, pill: pill.model, hasKey: KeyStore.sarvam.load() != nil,
@@ -64,12 +65,33 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             window.show(.history)
             model.reading = item
         }
+        controller.desk.openTask = { id in
+            window.show(.tasks)
+            model.openTask = id
+        }
         self.window = window
         self.controller = controller
         controller.start()
         server = try? SocketServer { await controller.answer($0) }
         // Opened by the user, or not set up yet. Stay out of the way when macOS opens Vox at login.
         if !model.hasKey || !Self.openedAtLogin { window.show() }
+    }
+
+    /// An agent must not go on working, or be cut off, without the user knowing.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard let desk = controller?.desk, desk.center.tasks.contains(where: \.isActive) else { return .terminateNow }
+        let alert = NSAlert()
+        alert.messageText = L("An agent is still working")
+        alert.informativeText = L("Quitting stops it. You can continue the task later.")
+        alert.addButton(withTitle: L("Quit Vox"))
+        alert.addButton(withTitle: L("Cancel"))
+        NSApp.activate()
+        guard alert.runModal() == .alertFirstButtonReturn else { return .terminateCancel }
+        Task {
+            await desk.center.stopAll()
+            sender.reply(toApplicationShouldTerminate: true)
+        }
+        return .terminateLater
     }
 
     func applicationWillTerminate(_ notification: Notification) { server?.stop() }

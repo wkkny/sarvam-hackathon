@@ -561,18 +561,14 @@ func leavesOtherCommandsAlone(command: String) {
     #expect(FileSearch("lecture").ranked(files).map(\.name) == ["lecture.m4a"])
 }
 
-@Test func readsTheBackupModelsReplies() throws {
-    #expect(try BackupModel.plan(from: "```json\n{\"calls\":[{\"name\":\"open_app\",\"arguments\":{\"name\":\"Slack\"}}]}\n```", for: "Slack holder").actions == [.openApp(name: "Slack")])
-    for wrong in ["", "Sure!", "{\"calls\":[]}", "{\"calls\":[{\"name\":\"run_shell\",\"arguments\":{\"command\":\"ls\"}}]}"] {
-        #expect(throws: VoxError.invalidReply) { try BackupModel.plan(from: wrong, for: "x") }
-    }
+@Test func readsWhichFilesTheAgentChose() throws {
     let files = ["a.pdf", "b.pdf"].map { FileMatch(path: "/tmp/\($0)", type: "pdf", modified: Date()) }
     // Only files Vox found can be chosen.
     #expect(try BackupModel.chosen(from: files, reply: #"{"files":[2,2,9,0,-1,1]}"#).map(\.name) == ["b.pdf", "a.pdf"])
     #expect(throws: VoxError.invalidReply) { try BackupModel.chosen(from: files, reply: "b.pdf") }
 }
 
-@Test func plainFileCommandsSkipTheBackupModel() {
+@Test func plainFileCommandsSkipTheAgent() {
     #expect(FileSearch("resume", type: "pdf", modified: "yesterday").covers("Kal wala resume PDF kholo."))
     #expect(FileSearch("resume", type: "pdf").covers("कल वाला resume PDF खोलो।"))
     #expect(!FileSearch("resume").covers("Google ke liye banaya hua resume kholo"))

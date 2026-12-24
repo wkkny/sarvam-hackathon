@@ -6,11 +6,12 @@ import VoxCore
 @Observable
 final class AppModel {
     enum Page: String, CaseIterable, Identifiable {
-        case home, history, later, words, settings
+        case home, tasks, history, later, words, settings
         var id: Self { self }
         var title: String {
             switch self {
             case .home: L("Home")
+            case .tasks: L("Tasks")
             case .history: L("History")
             case .later: L("Later")
             case .words: L("Words")
@@ -20,6 +21,7 @@ final class AppModel {
         var icon: String {
             switch self {
             case .home: "house"
+            case .tasks: "terminal"
             case .history: "clock"
             case .later: "bookmark"
             case .words: "character.book.closed"
@@ -28,9 +30,13 @@ final class AppModel {
         }
     }
 
-    var page = Page.home { didSet { reading = nil } }
+    var page = Page.home { didSet { (reading, openTask) = (nil, nil) } }
     /// A message from an agent, open in place of the page.
     var reading: HistoryItem?
+    /// A task, open in place of the Tasks list.
+    var openTask: AgentTask.ID?
+    /// Settings should scroll to Projects when it next appears.
+    var goesToProjects = false
     var hasKey: Bool
     var hasElevenLabsKey = KeyStore.elevenLabs.load() != nil
     var micStatus: AVAuthorizationStatus
@@ -40,19 +46,40 @@ final class AppModel {
     let setup: ShortcutSetup
     let dictation: ShortcutSetup
     let pill: PillModel
+    let projects: ProjectStore
     @ObservationIgnored var run: (String) -> Void = { _ in }
+    /// Continues a finished task with these words.
+    @ObservationIgnored var onContinueTask: (AgentTask.ID, String) -> Void = { _, _ in }
+    /// Forgets finished tasks, along with history.
+    @ObservationIgnored var onClearTasks: () -> Void = {}
     @ObservationIgnored var onKeyChange: () -> Void = {}
     @ObservationIgnored var askForMicrophone: () -> Void = {}
 
-    init(library: Library, setup: ShortcutSetup, dictation: ShortcutSetup, pill: PillModel, hasKey: Bool, micStatus: AVAuthorizationStatus) {
+    init(library: Library, setup: ShortcutSetup, dictation: ShortcutSetup, pill: PillModel, hasKey: Bool, micStatus: AVAuthorizationStatus, projects: ProjectStore = .init()) {
         self.library = library
         self.setup = setup
         self.dictation = dictation
         setup.other = dictation
         dictation.other = setup
         self.pill = pill
+        self.projects = projects
         self.hasKey = hasKey
         self.micStatus = micStatus
+    }
+
+    var tasks: [AgentTask] {
+        get { pill.tasks }
+        set { pill.tasks = newValue }
+    }
+
+    func show(task: AgentTask.ID) {
+        page = .tasks
+        openTask = task
+    }
+
+    func showProjects() {
+        page = .settings
+        goesToProjects = true
     }
 
     /// Only fn alone is a problem. With another key, macOS leaves it to Vox.
@@ -127,8 +154,9 @@ struct MainView: View {
             sidebar
             Rectangle().fill(Color.hairline).frame(width: 1)
             Group {
-                if let item = model.reading { MessagePage(model: model, item: item) } else { switch model.page {
+                if let item = model.reading { MessagePage(model: model, item: item) } else if let task = model.tasks.first(where: { $0.id == model.openTask }) { TaskPage(model: model, task: task).id(task.id) } else { switch model.page {
                 case .home: HomePage(model: model)
+                case .tasks: TasksPage(model: model)
                 case .history: HistoryPage(model: model)
                 case .later: LaterPage(model: model)
                 case .words: WordsPage(library: model.library)
@@ -148,7 +176,7 @@ struct MainView: View {
     private var sidebar: some View {
         VStack(spacing: 2) {
             ForEach(Array(AppModel.Page.allCases.enumerated()), id: \.element) { index, page in
-                SidebarRow(title: page.title, icon: page.icon, count: page == .later ? model.library.later.count : 0, isSelected: model.page == page) { model.page = page }
+                SidebarRow(title: page.title, icon: page.icon, count: page == .later ? model.library.later.count : page == .tasks ? model.tasks.count(where: \.isActive) : 0, isSelected: model.page == page) { model.page = page }
                     .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
             }
             Spacer(minLength: 0)

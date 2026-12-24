@@ -6,6 +6,8 @@ public struct Plan: Equatable, Sendable {
     public let actions: [Action]
     /// Parts of the command that made no sense, or were over the limit. They are left out, and the user is told.
     public let missed: Int
+
+    public init(actions: [Action], missed: Int = 0) { self.actions = actions; self.missed = missed }
 }
 
 /// Asks the LLM which actions a command means.

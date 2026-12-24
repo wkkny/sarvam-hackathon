@@ -12,6 +12,10 @@ enum KeyStore: String {
     ] }
 
     func load() -> String? {
+        #if DEBUG
+        // A debug build may not read the user's keys without macOS asking them.
+        if Rehearsal.isOn { return self == .sarvam ? ProcessInfo.processInfo.environment["SARVAM_API_KEY"] : nil }
+        #endif
         var result: CFTypeRef?
         let status = SecItemCopyMatching(query.merging([kSecReturnData as String: true]) { $1 } as CFDictionary, &result)
         guard status == errSecSuccess, let data = result as? Data, !data.isEmpty else { return nil }

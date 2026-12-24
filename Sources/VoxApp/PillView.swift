@@ -35,10 +35,10 @@ struct PillView: View {
             content
                 .id(model.state.kind)
                 .transition(.opacity.animation(.easeOut(duration: 0.12)))
-            closeButton.padding(.top, isSummary ? 3 : 0)
+            if hasCloseButton { closeButton.padding(.top, isSummary ? 3 : 0) }
         }
         .padding(.leading, isTall ? 12 : isSummary ? 7 : hasBadge ? 9 : 16)
-        .padding(.trailing, 10)
+        .padding(.trailing, hasCloseButton ? 10 : 12)
         .padding(.vertical, isTall ? 12 : isSummary ? 7 : 0)
         .frame(minHeight: 44)
         .foregroundStyle(.white)
@@ -59,7 +59,7 @@ struct PillView: View {
 
     private var hasBadge: Bool {
         switch model.state {
-        case .result, .notice, .offer, .failure: true
+        case .result, .notice, .offer, .failure, .tasks: true
         case .listening, .live: model.isDictating
         default: false
         }
@@ -67,13 +67,18 @@ struct PillView: View {
 
     private var isTall: Bool {
         switch model.state {
-        case .choices, .answer, .agent: true
+        case .choices, .answer, .agent, .permission, .taskResult: true
         default: false
         }
     }
 
     private var isSummary: Bool {
         if case .summary = model.state { true } else { false }
+    }
+
+    /// A permission question must not go away by accident. "Don't allow" ends it.
+    private var hasCloseButton: Bool {
+        if case .permission = model.state { false } else { true }
     }
 
     @ViewBuilder private var content: some View {
@@ -113,7 +118,11 @@ struct PillView: View {
         case .choices(let title, let choices): list(title, choices)
         case .offer(let message, let choice):
             HStack(spacing: 10) {
-                Badge(icon: HistoryItem.Kind.web.icon, color: HistoryItem.Kind.web.pillColor)
+                if let icon = choice.icon {
+                    Image(nsImage: icon).resizable().frame(width: 28, height: 28).accessibilityHidden(true)
+                } else {
+                    Badge(icon: HistoryItem.Kind.web.icon, color: HistoryItem.Kind.web.pillColor)
+                }
                 Text(message).font(Typeface.sans.font(15, weight: 500)).lineLimit(1).truncationMode(.middle)
                 Button(action: choice.run) {
                     HStack(spacing: 8) {
@@ -126,6 +135,9 @@ struct PillView: View {
             }
             .font(Typeface.sans.font(15)).fixedSize()
         case .agent(let message): agent(message)
+        case .tasks: TaskRow(model: model)
+        case .permission(let task, let request, let needsClick): PermissionCard(model: model, task: task, request: request, needsClick: needsClick)
+        case .taskResult(let task): TaskResult(model: model, task: task)
         case .hint(let message): Text(message).font(Typeface.sans.font(15, weight: 500)).fixedSize()
         case .failure(let message):
             HStack(spacing: 10) {
@@ -175,7 +187,7 @@ struct PillView: View {
         let sender = message.sender == AgentMessage.unknownSender ? L("An agent") : message.sender
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
-                AgentBadge(message: message, isSpeaking: model.isSpeaking)
+                AgentBadge(sender: message.sender, isSpeaking: model.isSpeaking)
                 Text(message.isQuestion ? L("%@ asks", sender) : sender).font(Typeface.sans.font(14)).foregroundStyle(Color.pillQuiet).lineLimit(1)
             }
             Text(message.text).font(Typeface.sans.font(15, weight: 500)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
@@ -200,10 +212,10 @@ struct PillView: View {
 
     private func voice(_ text: String, dim: Bool) -> some View {
         HStack(spacing: 11) {
-            if let message = model.replyingTo { AgentBadge(message: message, isSpeaking: false) }
+            if let sender = model.replyingTo?.sender ?? model.answering?.agent.title { AgentBadge(sender: sender) }
             if model.isDictating { Badge(icon: HistoryItem.Kind.dictation.icon, color: HistoryItem.Kind.dictation.pillColor) }
             Waveform(level: model.level, isWorking: model.isWorking,
-                     color: model.isDictating ? HistoryItem.Kind.dictation.pillColor : model.replyingTo == nil ? .white : HistoryItem.Kind.agent.pillColor)
+                     color: model.isDictating ? HistoryItem.Kind.dictation.pillColor : model.replyingTo == nil && model.answering == nil ? .white : HistoryItem.Kind.agent.pillColor)
             if !text.isEmpty {
                 // Long commands keep their newest words in view.
                 Text(text.count > 90 ? "…" + text.suffix(88).drop { $0 != " " }.dropFirst() : text).font(Typeface.sans.font(15, weight: 500))
@@ -251,14 +263,7 @@ struct PillView: View {
     }
 
     private var closeButton: some View {
-        Button { model.onDismiss() } label: {
-            Image(systemName: "xmark").font(.system(size: 10, weight: .bold))
-                .foregroundStyle(.white.opacity(model.isHovered ? 0.9 : 0.5))
-                .frame(width: 24, height: 24)
-                .background(.white.opacity(model.isHovered ? 0.14 : 0), in: .circle)
-                .contentShape(.circle)
-        }
-        .buttonStyle(.plain)
+        PillIconButton(icon: "xmark", isBright: model.isHovered) { model.onDismiss() }
         .accessibilityLabel(L("Dismiss"))
         .help(model.state.takesEscape ? L("Dismiss (Esc)") : L("Dismiss"))
     }
@@ -314,21 +319,41 @@ private struct Waveform: View {
     }
 }
 
-private struct CapsuleButton: ButtonStyle {
+/// A small round button, brighter while the pointer is on the pill.
+struct PillIconButton: View {
+    let icon: String
+    let isBright: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: icon).font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white.opacity(isBright ? 0.9 : 0.5))
+                .frame(width: 24, height: 24)
+                .background(.white.opacity(isBright ? 0.14 : 0), in: .circle)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct CapsuleButton: ButtonStyle {
+    var isQuiet = false
+
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(Typeface.sans.font(13, weight: 500)).foregroundStyle(.black)
+        configuration.label.font(Typeface.sans.font(13, weight: 500)).foregroundStyle(isQuiet ? .white : .black)
             .padding(.horizontal, 12).padding(.vertical, 6)
-            .background(.white.opacity(configuration.isPressed ? 0.75 : 1), in: .capsule)
+            .background(.white.opacity((isQuiet ? 0.17 : 1) * (configuration.isPressed ? 0.75 : 1)), in: .capsule)
     }
 }
 
 /// The agent's app icon, or an orange dot if it has none.
-private struct AgentBadge: View {
-    let message: AgentMessage
-    let isSpeaking: Bool
+struct AgentBadge: View {
+    let sender: String
+    var isSpeaking = false
 
     var body: some View {
-        if let icon = AgentIcon.image(for: message.sender) {
+        if let icon = AgentIcon.image(for: sender) {
             Image(nsImage: icon).resizable().frame(width: 28, height: 28).accessibilityHidden(true)
         } else {
             Badge(icon: isSpeaking ? "speaker.wave.2.fill" : HistoryItem.Kind.agent.icon, color: HistoryItem.Kind.agent.pillColor)
@@ -337,7 +362,7 @@ private struct AgentBadge: View {
 }
 
 /// A coloured dot that shows what kind of thing happened.
-private struct Badge: View {
+struct Badge: View {
     let icon: String
     let color: Color
 
