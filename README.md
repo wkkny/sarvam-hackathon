@@ -74,3 +74,7 @@ swift test
 - [design.md](design.md): how it looks
 
 The specs also describe features that aren't built yet. The interface translations haven't been checked by native speakers yet.
+
+## License
+
+[MIT](LICENSE). The fonts have their own licenses: Geist uses the [SIL Open Font License](Resources/Fonts/Geist-LICENSE.txt). Boska and Switzer use the ITF Free Font License, so they aren't in this repo. The build script downloads them.
