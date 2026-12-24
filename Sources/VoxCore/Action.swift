@@ -1,19 +1,5 @@
 import Foundation
 
-public enum Site: String, Sendable, CaseIterable, Codable {
-    case youtube, amazon, maps, github, wikipedia
-
-    public var name: String {
-        switch self {
-        case .youtube: "YouTube"
-        case .amazon: "Amazon"
-        case .maps: "Google Maps"
-        case .github: "GitHub"
-        case .wikipedia: "Wikipedia"
-        }
-    }
-}
-
 /// Something to do with whatever is already playing.
 public enum MediaCommand: String, Sendable, CaseIterable {
     /// Not "play": the model then used it for songs asked for by name.
@@ -35,6 +21,7 @@ public enum MediaPlayer: String, Sendable, CaseIterable {
 public enum Action: Equatable, Sendable {
     case webSearch(query: String)
     case siteSearch(Site, query: String)
+    case openSite(Site)
     /// A song, artist or playlist to play in the Spotify app.
     case playOnSpotify(query: String)
     case openApp(name: String)
@@ -76,7 +63,7 @@ public enum Action: Equatable, Sendable {
             guard let query = text(args.query) else { return nil }
             if args.site == Self.spotify {
                 self = .playOnSpotify(query: query)
-            } else if let site = args.site.flatMap(Site.init) {
+            } else if let site = Site.routed.first(where: { $0.id == args.site })?.site {
                 self = .siteSearch(site, query: query)
             } else { return nil }
         case "open_app":
@@ -121,28 +108,26 @@ public enum Action: Equatable, Sendable {
     }
 }
 
-/// Builds every URL Vox opens. Nothing else in the app creates URLs from user or model text.
+/// Builds every search URL Vox opens. `Site` holds the addresses. Nothing else in the app creates URLs from user or model text.
 public enum SearchURL {
     public static func web(_ query: String) -> URL { make("https://www.google.com/search", "q", query) }
 
+    /// Every character the user said is escaped, so it stays inside the search.
     public static func site(_ site: Site, _ query: String) -> URL {
-        switch site {
-        case .youtube: make("https://www.youtube.com/results", "search_query", query)
-        case .amazon: make("https://www.amazon.in/s", "k", query)
-        case .maps: make("https://www.google.com/maps/search/", "query", query, extra: [.init(name: "api", value: "1")])
-        case .github: make("https://github.com/search", "q", query)
-        case .wikipedia: make("https://en.wikipedia.org/w/index.php", "search", query)
-        }
+        guard let results = site.results else { return web("\(query) \(site.name)") }
+        let text = query.addingPercentEncoding(withAllowedCharacters: letters) ?? ""
+        return URL(string: results.replacing("%@", with: text))!
     }
+    private static let letters = CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_")
 
     /// Opens the search inside the Spotify app.
     public static func spotify(_ query: String) -> URL {
         URL(string: "spotify:search:" + (query.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? ""))!
     }
 
-    private static func make(_ base: String, _ key: String, _ value: String, extra: [URLQueryItem] = []) -> URL {
+    private static func make(_ base: String, _ key: String, _ value: String) -> URL {
         var parts = URLComponents(string: base)!
-        parts.queryItems = extra + [.init(name: key, value: value)]
+        parts.queryItems = [.init(name: key, value: value)]
         parts.percentEncodedQuery = parts.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
         return parts.url!
     }

@@ -7,10 +7,15 @@ import Foundation
 public enum ExactCommands {
     /// `taskRunning`: a bare "ruk jao" or "stop" could then mean the agent's work, so it is left to the agent.
     public static func action(for transcript: String, apps: AppIndex, taskRunning: Bool = false) -> Action? {
-        guard !transcript.contains("?") else { return nil }
-        let words = Self.words(transcript)
+        var words = Self.words(transcript)
         guard !words.isEmpty, words.count <= 10 else { return nil }
-        return open(words, apps) ?? media(words, taskRunning)
+        // "Can you open Gmail?" asks for it. Any other question is not a command.
+        if ["can", "could", "will", "would"].contains(words[0]), words.count > 3, words[1] == "you" {
+            words.removeFirst(2)
+            return openFirst.contains(words[0]) || fillers.contains(words[0]) ? open(words, apps, transcript) : nil
+        }
+        guard !transcript.contains("?") else { return nil }
+        return open(words, apps, transcript) ?? media(words, taskRunning)
     }
 
     /// Lowercase words, spelled one way: Indian scripts have several ways to write the same letter.
@@ -67,7 +72,7 @@ public enum ExactCommands {
         "ತೆರೆ,ತೆರೆಯಿರಿ", combine("ಓಪನ್", kannadaDo),
         "തുറക്കുക,തുറക്കൂ,തുറക്ക്", combine("ഓപ്പൺ,ഓപ്പണ്‍", malayalamDo))
 
-    private static func open(_ words: [String], _ apps: AppIndex) -> Action? {
+    private static func open(_ words: [String], _ apps: AppIndex, _ transcript: String) -> Action? {
         let words = trimmed(words[...])
         // The longest open word first: "khol do" before "khol".
         for length in stride(from: min(3, words.count - 1), to: 0, by: -1) {
@@ -76,11 +81,28 @@ public enum ExactCommands {
             if openWords.contains(last) { name = words.dropLast(length) } else if openWords.contains(first) || openFirst.contains(first) { name = words.dropFirst(length) } else { continue }
             name = trimmed(name)
             if let app = apps.exact(name.joined()) { return .openApp(name: app.name) }
-            if name.first == "the" { name = name.dropFirst() }
+            if let first = name.first, ["the", "my", "mera", "meri", "मेरा", "मेरी"].contains(first) { name = name.dropFirst() }
             if let end = name.last, ["app", "ko", "ऐप", "को", "ஆப்"].contains(end) { name = name.dropLast() }
-            return apps.exact(name.joined()).map { .openApp(name: $0.name) }
+            if let app = apps.exact(name.joined()) { return .openApp(name: app.name) }
+            return site(name, apps, transcript).map { .openSite($0) }
         }
         return nil
+    }
+
+    /// The website, if the name is one and no app could be meant.
+    private static func site(_ name: ArraySlice<String>, _ apps: AppIndex, _ transcript: String) -> Site? {
+        var name = name, saysSite = false
+        while let end = name.last, ["website", "site", "page", "ki", "ka", "की", "का", "वेबसाइट", "साइट"].contains(end) {
+            saysSite = saysSite || !["ki", "ka", "की", "का"].contains(end)
+            name = name.dropLast()
+        }
+        // An address said in full, if it is all that was named.
+        if let said = Site.said(in: transcript).first, let host = said.home.host() {
+            let spoken = name.filter { !["dot", "www", "डॉट"].contains($0) }.joined()
+            return spoken == words(host).filter { $0 != "www" }.joined() || Site.named(spoken) == said ? said : nil
+        }
+        guard saysSite || !apps.names(name.joined()) else { return nil }
+        return Site.named(name.joined(separator: " "))
     }
 
     private static func trimmed(_ words: ArraySlice<String>) -> ArraySlice<String> {

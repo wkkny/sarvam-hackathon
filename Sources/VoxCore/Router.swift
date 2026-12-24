@@ -155,7 +155,7 @@ public struct Router: Sendable {
         return [
             tool("web_search", "Search the web. Use for places, products, and anything live: scores, news, prices, weather.", ["query": string], ["query"]),
             tool("site_search", spotify ? "Search one named site, or play a song on spotify" : "Search one named site",
-                 ["site": oneOf(Site.allCases.map(\.rawValue) + (spotify ? [Action.spotify] : [])), "query": string], ["site", "query"]),
+                 ["site": oneOf(Site.routed.map(\.id) + (spotify ? [Action.spotify] : [])), "query": string], ["site", "query"]),
             tool("open_app", "Open a Mac app", ["name": string], ["name"]),
             tool("find_file", "Find and open a local file. For files, 'kal' means yesterday.",
                  ["query": string, "type": string, "modified": oneOf(["today", "yesterday", "any"])], ["query"]),

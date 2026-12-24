@@ -44,7 +44,7 @@ func controlsMediaExactly(command: String, media: MediaCommand, player: MediaPla
     // A camera, or an app, could be meant.
     "video band karo", "stop the video", "Spotify chala do", "start",
     // Names that are only close, or not there.
-    "Slak kholo", "slek kholo", "Slack holder", "whats up kholo", "vs court kholo", "Photoshop kholo", "Photo kholo", "Chrom kholo", "फोटोशॉप खोलो", "Microsoft kholo", "Studio kholo", "Google kholo",
+    "Slak kholo", "slek kholo", "Slack holder", "whats up kholo", "vs court kholo", "Photoshop kholo", "Photo kholo", "Chrom kholo", "फोटोशॉप खोलो", "Microsoft kholo", "Studio kholo",
     // Questions.
     "Slack kholo?", "is Slack open", "Slack open", "Slack open hai kya", "gaana band hai kya", "can you play?",
     "YouTube pause karo aur Spotify chala do", "Spotify YouTube pause karo",
@@ -123,7 +123,9 @@ private func calls(_ calls: String...) -> String { "{\"calls\":[\(calls.joined(s
         ("phir chalao", #"{"tool":"control_media","args":{"command":"resume"}}"#, .media(.resume, on: nil)),
         ("headphones", #"{"tool":"open_search","args":{"query":"headphones","site":"amazon"}}"#, .siteSearch(.amazon, query: "headphones")),
         ("laptop", #"{"tool":"open_search","args":{"query":"laptop"}}"#, .webSearch(query: "laptop")),
-        ("Flipkart pe joote", #"{"tool":"open_search","args":{"query":"joote","site":"flipkart"}}"#, .webSearch(query: "joote flipkart")),
+        ("Flipkart pe joote", #"{"tool":"open_search","args":{"query":"joote","site":"flipkart"}}"#, .siteSearch(Site.named("Flipkart")!, query: "joote")),
+        ("Croma pe TV", #"{"tool":"open_search","args":{"query":"TV","site":"croma"}}"#, .webSearch(query: "TV croma")),
+        ("open my Gmail", #"{"tool":"open_site","args":{"name":"Gmail","address":"gmail.com"}}"#, .openSite(Site.named("Gmail")!)),
         ("score kya hai", #"{"tool":"look_up","args":{"query":"score"}}"#, .lookUp(query: "score")),
         ("API kya hai", #"{"tool":"answer","args":{"text":"Ek tareeka."}}"#, .answer(text: "Ek tareeka.", language: "hi-IN")),
         ("What is an API", #"{"tool":"answer","args":{"text":"A way to talk."}}"#, .answer(text: "A way to talk.", language: "en-IN")),

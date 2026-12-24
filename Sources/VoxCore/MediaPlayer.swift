@@ -101,6 +101,7 @@ private extension Action {
         case .rememberWord(let word): text = word.text
         // Opening YouTube says nothing about what is playing now. Opening Spotify does, and is handled above.
         case .openApp(let name): return player == .youtube && !player.mentions(in: name).isEmpty
+        case .openSite(let site): return player == .youtube && site == .youtube
         case .media, .controlTask: return false
         }
         return !player.mentions(in: text).isEmpty

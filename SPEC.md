@@ -129,6 +129,7 @@ The look, and the reasons for it, are in [design.md](design.md).
 | `site_search` | "YouTube pe Arijit ke gaane" | That site's results page |
 | `site_search` with `spotify` | "Spotify pe Kesariya chala do" | Plays the top result in the Spotify app |
 | `open_app` | "Slack kholo" | Launch or switch to the app |
+| Open a website | "open my Gmail", "linkedin.com kholo" | The site itself. An installed app comes first, unless the user says the address or "website" |
 | `find_file` | "kal wala resume PDF kholo" | Open it, or list the matches |
 | `answer` | "recursion kya hota hai?" | Short answer, shown and spoken |
 | `focus_start` / `focus_stop` | "focus for 25 minutes on my assignment" | Start or end a session |

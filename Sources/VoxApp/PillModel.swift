@@ -52,6 +52,8 @@ struct ResultLine: Equatable {
         .init(kind: .app, text: L("Opened %@", app.name), label: app.name, icon: NSWorkspace.shared.icon(forFile: app.url.path))
     }
 
+    static func opened(_ site: Site) -> Self { .init(kind: .web, text: L("Opened %@", site.name), label: site.name) }
+
     static func searched(_ site: Site, _ query: String) -> Self {
         .init(kind: .site, text: L("Searched %@", site.name), label: "\(query) · \(site.name)")
     }

@@ -93,11 +93,12 @@ Everything else goes to the agent: a name that is only close, two requests in on
 
 ### The agent decides
 
-The default agent gets the command and a small state: installed apps, the app in front, what is playing, project names, and the latest task. It replies with JSON calls and has no tools of its own in this step. The rules are in `AgentRules.swift`, tested on 66 phrases on 24 Dec.
+The default agent gets the command and a small state: installed apps, the app in front, what is playing, project names, and the latest task. It replies with JSON calls and has no tools of its own in this step. The rules are in `AgentRules.swift`, tested on 97 phrases on 24 Dec.
 
 | Tool | When |
 |---|---|
 | `open_app` | Open or switch to an app, using the exact name from the list, however it was said or misheard |
+| `open_site` | Go to a website itself, such as Gmail or linkedin.com. `Site.swift` holds the well-known ones, which open without the agent. Any other address must match what the user said, or Vox searches instead |
 | `control_media` | Pause, resume, next, previous, when no song is named |
 | `play` | A named song, artist, mood or playlist. In the player named, else Spotify if installed, else YouTube. Videos are YouTube |
 | `open_search` | The user wants to look through results: shopping, videos, places, images, a named site |

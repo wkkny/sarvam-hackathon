@@ -46,7 +46,20 @@ private let plain = """
     வாட்ஸ்அப் திற|open_app:WhatsApp
     volume wagera chhodo video rok do|control_media:pause
     spotty fy kholo zara|open_app:Spotify
-    canva kholo|not_installed/answer/ask_user
+    canva kholo|open_site:Canva
+    open my Gmail|open_site:Gmail
+    Can you open my Gmail?|open_site:Gmail
+    mera Gmail check karna hai|open_site:Gmail
+    Can you open linkedin.com?|open_site:LinkedIn
+    अ, LinkedIn खोलना।|open_site:LinkedIn
+    G mail kholo zara|open_site:Gmail
+    HDFC bank ki website kholo|open_site
+    income tax ki site kholo|open_site
+    open blaxel.ai|open_site:blaxel.ai
+    Slack ki website kholo|open_site:Slack
+    Gmail aur Slack kholo|open_site:Gmail,open_app:Slack
+    Flipkart pe joote dikhao|open_search:Flipkart
+    Gmail mein Zomato wali mail dhundo|open_search:Gmail
     settings mein jana hai|open_app:System Settings
     meeting wala app kholo|open_app:Zoom/ask_user
     votsap aur slek kholo|open_app:WhatsApp,open_app:Slack
@@ -107,7 +120,8 @@ private func show(_ action: Action, _ state: DecisionState, _ command: String) -
         }
     case .media(let media, let player): ("control_media", [(media == .resume ? "resume" : media.rawValue) + (player.map { "@" + $0.rawValue } ?? "")])
     case .playOnSpotify(let query): ("play", ["spotify", query])
-    case .siteSearch(let site, let query): ("open_search", [site.rawValue, query])
+    case .siteSearch(let site, let query): ("open_search", [site.name, site.name.lowercased().replacing("google ", with: ""), query])
+    case .openSite(let site): ("open_site", [site.name])
     case .webSearch(let query): ("open_search", ["google", query])
     case .lookUp(let query): ("look_up", [query])
     case .answer(let text, let language): ("answer", [text, language ?? "-"])
@@ -165,7 +179,7 @@ func measureDecisions(_ arguments: [String]) async {
         let start = clock.now
         var got: [(tool: String, details: [String])] = [], problem = ""
         do {
-            let plan = try await decider.decide(command, state: state, language: .hinglish)
+            let plan = try await decider.decide(command, state: state, language: .hinglish).openingSites(insteadOf: state.apps)
             got = plan.actions.map { show($0, state, command) }
             if plan.missed > 0 { problem = " MISSED \(plan.missed)" }
         } catch { problem = " FAILED \(error)" }

@@ -45,7 +45,7 @@ func rejectsBadToolCalls(name: String, arguments: String) throws {
 
 @Test func searchURLsEscapeQueries() {
     #expect(SearchURL.web("c++ & rust?").absoluteString == "https://www.google.com/search?q=c%2B%2B%20%26%20rust?")
-    for site in Site.allCases {
+    for site in Site.routed.map(\.site) + [Site.named("Gmail")!, Site.named("Myntra")!] {
         #expect(SearchURL.site(site, "https://evil.example/#a").scheme == "https")
         #expect(SearchURL.site(site, "https://evil.example/").host() != "evil.example")
     }

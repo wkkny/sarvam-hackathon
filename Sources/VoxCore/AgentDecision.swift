@@ -115,7 +115,7 @@ private struct Context {
 
     private struct Call: Decodable {
         struct Arguments: Decodable {
-            let name, command, query, `where`, site, text, type, modified, size, agent, project, task, word, question: String?
+            let name, address, command, query, `where`, site, text, type, modified, size, agent, project, task, word, question: String?
             let continues: Bool?
         }
         let tool: String
@@ -145,7 +145,13 @@ private struct Context {
         case "open_search":
             guard let query = text(args.query) else { return nil }
             guard let site = text(args.site)?.lowercased(), site != "google" else { return .webSearch(query: query) }
-            return Site(rawValue: site).map { .siteSearch($0, query: query) } ?? .webSearch(query: "\(query) \(site)")
+            // "maps" is how the agent names Google Maps.
+            guard let known = site == "maps" ? .maps : Site.named(site), known.canSearch else { return .webSearch(query: "\(query) \(site)") }
+            return .siteSearch(known, query: query)
+        case "open_site":
+            let name = text(args.name), address = text(args.address)
+            guard name != nil || address != nil else { return nil }
+            return Site.chosen(name: name, address: address, saidIn: command).map { .openSite($0) } ?? .webSearch(query: name ?? address!)
         case "look_up": return text(args.query).map { .lookUp(query: $0) }
         case "answer": return text(args.text).map { .answer(text: $0, language: answerTag) }
         case "find_files":

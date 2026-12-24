@@ -378,14 +378,15 @@ final class CommandController {
             let state = DecisionState(apps: apps, front: NSWorkspace.shared.frontmostApplication?.localizedName, playing: playing,
                                       projects: model.projects.projects.map(\.name), latestTask: tasks.first { $0.project != nil }, asked: asked)
             do {
-                return (try await decider.decide(WordBook(model.library.words).expand(command), state: state, language: .saved), true, false)
+                let plan = try await decider.decide(WordBook(model.library.words).expand(command), state: state, language: .saved)
+                return (plan.openingSites(insteadOf: apps), true, false)
             } catch {
                 try Task.checkCancellation()
                 NSLog("Vox: the agent couldn't work out a command: \(VoxError(error).message)")
             }
         }
         let result = try await router.route(command)
-        return (result.plan, false, result.guessed)
+        return (result.plan.openingSites(insteadOf: apps), false, result.guessed)
     }
 
     private enum AppPick { case open(InstalledApp), confirm(InstalledApp), several([InstalledApp]), missing(String) }
@@ -512,6 +513,7 @@ final class CommandController {
         switch action {
         case .webSearch(let query), .lookUp(let query): return search(SearchURL.web(query), .init(kind: .web, text: L("Searched the web"), label: query))
         case .siteSearch(let site, let query): return search(SearchURL.site(site, query), .searched(site, query))
+        case .openSite(let site): return search(site.home, .opened(site))
         case .rememberWord(let word):
             model.library.add(word)
             return .init(kind: .word, text: L("Remembered %@", word.text), label: word.text)
@@ -555,6 +557,8 @@ final class CommandController {
             open(SearchURL.web(query), title: L("Searched the web"), kind: .web, transcript)
         case .siteSearch(let site, let query):
             open(SearchURL.site(site, query), title: L("Searched %@", site.name), kind: .site, transcript)
+        case .openSite(let site):
+            open(site.home, title: L("Opened %@", site.name), kind: .web, transcript)
         case .openApp(let name):
             switch pick(name, saidIn: transcript, byAgent: byAgent) {
             case .missing(let name):
@@ -870,6 +874,9 @@ final class CommandController {
         case .siteSearch(let site, let query):
             let url = SearchURL.site(site, query), line = carryOut(action)
             return line.isFailure ? failed(.failed, "Couldn't open the browser") : done("Searched %@", site.name, line: line, url: url)
+        case .openSite(let site):
+            let line = carryOut(action)
+            return line.isFailure ? failed(.failed, "Couldn't open the browser") : done("Opened %@", site.name, line: line, url: site.home)
         case .playOnSpotify(let query):
             guard let outcome = try? await Spotify.play(query) else { return failed(.failed, "Couldn't play it in Spotify") }
             let line = Self.line(for: outcome, query)
