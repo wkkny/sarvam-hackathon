@@ -26,8 +26,8 @@ Hold `fn` to give a command. Hold right Option to dictate text into any app. You
 You need macOS 14 or later, Swift 6.2 or later (Xcode 26), and a Sarvam API key. There's no download yet, so build it yourself:
 
 ```sh
-git clone https://github.com/wkkny/sarvam-hackathon.git
-cd sarvam-hackathon
+git clone https://github.com/wkkny/vox-wip.git
+cd vox-wip
 scripts/build-app.sh --install
 ```
 
