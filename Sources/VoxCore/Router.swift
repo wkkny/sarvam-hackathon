@@ -33,7 +33,7 @@ public struct Router: Sendable {
 
     /// Worked examples. Without the first, the model often opened the app and dropped the question. Without the
     /// others, it mixed up playing a named song, resuming and skipping.
-    private static func example(answersIn language: AnswerLanguage, spotify: Bool, youtube: Bool) -> [JSON] {
+    private static func example(answersIn language: AnswerLanguage, spotify: Bool, youtube: Bool, screen: Bool) -> [JSON] {
         func user(_ text: String) -> JSON { ["role": "user", "content": .string(text)] }
         /// A command's calls, and a result for each.
         func calls(_ calls: [(tool: String, arguments: JSON)], from first: Int) -> [JSON] {
@@ -41,7 +41,7 @@ public struct Router: Sendable {
             let made = zip(ids, calls).map { ["id": $0, "type": "function", "function": ["name": .string($1.tool), "arguments": .string($1.arguments.text)]] as JSON }
             return [["role": "assistant", "content": nil, "tool_calls": .array(made)]] + ids.map { ["role": "tool", "tool_call_id": $0, "content": "ok"] }
         }
-        let examples = spotify || youtube ? (spotify ? spotifyCommands : []) + (youtube ? youtubeCommands : []) + (spotify && youtube ? bothCommands : []) : songCommands
+        let examples = spotify || youtube ? (spotify ? spotifyCommands : []) + (youtube ? youtubeCommands : []) + (spotify && youtube ? bothCommands : []) : songCommands + (screen ? screenCommands : [])
         let answer: JSON = language == .spoken ? ["language": "hi-IN", "text": .string(language.example)] : ["text": .string(language.example)]
         var messages = [user(exampleCommand)] + calls([("open_app", ["name": "Mail"]), (language.tool, answer)], from: 1), id = 3
         for example in examples {
@@ -55,6 +55,10 @@ public struct Router: Sendable {
     private static let songCommands: [Example] = [
         ("Kesariya chala do", [("site_search", ["site": "youtube", "query": "Kesariya"])]),
         ("gaana chala do", [("control_media", ["command": .string(MediaCommand.resume.rawValue)])]),
+    ]
+    private static let screenCommands: [Example] = [
+        ("yeh kya likha hai", [("look_at_screen", .object([]))]),
+        ("yeh gaana band karo", [("control_media", ["command": .string(MediaCommand.pause.rawValue)])]),
     ]
     private static let spotifyCommands: [Example] = [
         ("Spotify pe Kesariya chala do", [("site_search", ["site": .string(Action.spotify), "query": "Kesariya"])]),
@@ -96,16 +100,16 @@ public struct Router: Sendable {
 
     private func ask(_ command: String) async throws -> Plan {
         let language = language.answering(command)
-        let spotify = Self.mentionsSpotify(command), youtube = Self.mentionsYouTube(command)
+        let spotify = Self.mentionsSpotify(command), youtube = Self.mentionsYouTube(command), screen = ScreenQuestion.isPossible(in: command)
         let data = try await client.postJSON("v2/chat/completions", [
             "model": "sarvam-105b-conversations",
             "temperature": 0,
             "max_tokens": 400,
             "parallel_tool_calls": true,
             "tool_choice": "auto",
-            "tools": .array(Self.tools(answersIn: language, spotify: spotify)),
+            "tools": .array(Self.tools(answersIn: language, spotify: spotify, screen: screen)),
             "messages": .array([["role": "system", "content": .string(Self.prompt(answersIn: language))]]
-                + Self.example(answersIn: language, spotify: spotify, youtube: youtube)
+                + Self.example(answersIn: language, spotify: spotify, youtube: youtube, screen: screen)
                 + [["role": "user", "content": .string(command)]]),
         ], timeout: 2)
         return try Self.parse(data, for: command)
@@ -145,7 +149,7 @@ public struct Router: Sendable {
         ]]
     }
 
-    static func tools(answersIn language: AnswerLanguage, spotify: Bool = false) -> [JSON] {
+    static func tools(answersIn language: AnswerLanguage, spotify: Bool = false, screen: Bool = false) -> [JSON] {
         let string: JSON = ["type": "string"]
         func oneOf(_ values: [String]) -> JSON { ["type": "string", "enum": .array(values.map { .string($0) })] }
         let text: JSON = ["type": "string", "description": .string(language.instruction)]
@@ -165,6 +169,6 @@ public struct Router: Sendable {
             tool("save_for_later", "Save something the user wants to be reminded of later", ["text": ["type": "string", "description": "what to be reminded of"]], ["text"]),
             tool("remember_word", "Learn how to spell a name or word the user teaches you. Not for tasks or reminders.", ["word": string], ["word"]),
             tool(language.tool, "Reply to a general knowledge question that needs no live information", answer, language == .spoken ? ["language", "text"] : ["text"]),
-        ]
+        ] + (screen ? [tool("look_at_screen", "Look at the user's screen, to explain, summarise, translate or answer something about what they see or have selected, such as this page, this error or 'yeh kya hai'", .object([]), [])] : [])
     }
 }

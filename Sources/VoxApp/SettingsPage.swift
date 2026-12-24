@@ -7,6 +7,7 @@ struct SettingsPage: View {
     @AppStorage(AnswerLanguage.key) private var language = AnswerLanguage.spoken
     @AppStorage(Speaker.agentKey) private var speaksForAgents = true
     @AppStorage(Speaker.key) private var speaksAnswers = true
+    @AppStorage(ScreenReader.key) private var looksAtScreen = true
     @AppStorage(DockIcon.key) private var hidesDockIcon = false
     @State private var hasTool = CommandLineTool.isInstalled
     @State private var toolFailed = false
@@ -21,6 +22,9 @@ struct SettingsPage: View {
                    refusal: L("ElevenLabs didn't accept this key"), check: { try await ElevenLabsClient(key: $0).validateKey() }, onChange: model.onKeyChange)
             if model.hasElevenLabsKey { SpeechServiceRows() }
             AgentRows()
+            ControlRow(name: L("See my screen"), detail: L("Only the window in front, when you ask about it.")) {
+                Toggle(L("See my screen"), isOn: $looksAtScreen).labelsHidden().toggleStyle(VoxSwitch())
+            }
             ShortcutSetupView(setup: model.setup)
             ShortcutSetupView(setup: model.dictation)
             if model.warnsAboutFn { FnNotice() }

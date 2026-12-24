@@ -1,6 +1,8 @@
 // Usage: SARVAM_API_KEY=... voxprobe file.wav "typed command" [...]   (16 kHz mono 16-bit WAV)
 //        voxprobe decide [claude|codex|openCode] [model]   scores what the coding agent makes of each phrase
 //        voxprobe task <claude|codex|openCode> <folder> <small|big> [model=…] [yes|no] "request" ["follow-up"]   does real work there
+//        voxprobe look <claude|codex|openCode> window.jpg "question" [...]   asks about a picture of a window
+//        SARVAM_API_KEY=... voxprobe look sarvam window.txt "question" [...]   the same, from its text
 // Sends each file at speaking speed and prints the transcript, chosen action and timings. Runs nothing.
 import Foundation
 import os
@@ -13,6 +15,11 @@ if CommandLine.arguments.dropFirst().first == "decide" {
 
 if CommandLine.arguments.dropFirst().first == "task" {
     await runTask(Array(CommandLine.arguments.dropFirst(2)))
+    exit(0)
+}
+
+if CommandLine.arguments.dropFirst().first == "look" {
+    await measureLook(Array(CommandLine.arguments.dropFirst(2)))
     exit(0)
 }
 

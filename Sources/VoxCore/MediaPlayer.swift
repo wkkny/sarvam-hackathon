@@ -102,7 +102,7 @@ private extension Action {
         // Opening YouTube says nothing about what is playing now. Opening Spotify does, and is handled above.
         case .openApp(let name): return player == .youtube && !player.mentions(in: name).isEmpty
         case .openSite(let site): return player == .youtube && site == .youtube
-        case .media, .controlTask: return false
+        case .media, .controlTask, .lookAtScreen: return false
         }
         return !player.mentions(in: text).isEmpty
     }

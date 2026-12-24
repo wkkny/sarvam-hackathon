@@ -132,6 +132,7 @@ The look, and the reasons for it, are in [design.md](design.md).
 | Open a website | "open my Gmail", "linkedin.com kholo" | The site itself. An installed app comes first, unless the user says the address or "website" |
 | `find_file` | "kal wala resume PDF kholo" | Open it, or list the matches |
 | `answer` | "recursion kya hota hai?" | Short answer, shown and spoken |
+| `look_at_screen` | "yeh error kya hai", "is page ko summarise karo" | Answers from the window in front. Needs Screen Recording permission |
 | `focus_start` / `focus_stop` | "focus for 25 minutes on my assignment" | Start or end a session |
 | `remind_later` | "baad mein yaad dilana, book tickets" | Save to the session list |
 
@@ -521,6 +522,7 @@ Log these times for every command from day one: key down, first microphone audio
 - **Sent to Sarvam:** audio while the shortcut is held, transcripts, app names used as keyterms, the focus goal, and text to be spoken.
 - **Sent to ElevenLabs, only if the user picks it:** for speech to text, the audio and keyterms, including the user's words. For text to speech, the text to be spoken.
 - **Sent to the chosen agent's company, unless agents are off:** commands that are not exact, with the names of apps, projects and what is playing. When it has to choose a file, the names, folders and dates of possible files, up to 300. Never what is in them. For tasks, see SPEC-agents.md.
+- **Sent only when the user asks about their screen, and only with "See my screen" on:** one picture of the window in front and any selected text, to the chosen agent. Without an agent, or if it fails, Sarvam gets the window's text instead, read from the picture on the Mac. Vox does not save the picture, but an agent may keep it in its own history, as OpenCode does.
 - **Stays on the Mac:** command history (can be turned off or cleared), the Later list, file names found by search (unless an agent has to choose one) and timing logs. The user's words are sent as keyterms.
 - Recordings are kept in memory and dropped once the command finishes.
 - The API keys are stored in Keychain and never printed, logged or returned by the CLI.

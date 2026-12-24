@@ -60,7 +60,7 @@ A theme changes colours only, never fonts or layout. Each one sets the same name
 
 ### The pill: colour by action
 
-The pill is black with white text in every theme. A dot shows what Vox did, so a wrong guess is easy to spot.
+The pill is black with white text in every theme. An icon shows what Vox did, so a wrong guess is easy to spot. It is the real icon of the app or site when Vox has one, and otherwise a symbol on a dot in the action's colour.
 
 | Colour | Hex | Action |
 |---|---|---|
@@ -93,8 +93,9 @@ Planned: green `#7FD66B` for focus. The last seconds of recording are amber, `#F
 - Main actions use words: Run, Add, Save, Done.
 - An icon without a visible name needs a tooltip and an accessibility label.
 - In the window, icons use `quiet`, or `accent` where the colour table says so. No tiles behind them.
-- In the pill, icons are black, size 12, on a 26-wide coloured dot. In a chip they are size 10 on a 20-wide dot.
-- A chip for an app shows that app's own icon, 22 wide, read from the Mac.
+- In the pill, symbols are black, size 12, on a 26-wide coloured dot. In a chip they are size 10 on a 20-wide dot.
+- An app shows its own icon, read from the Mac. A website shows its own icon on white, fetched from the site and kept on the Mac. Both are 26 wide, or 22 in a chip, with rounded corners. Until a site's icon loads, or if it has none, use the dot.
+- Music and video show what was done: play, pause, next or previous.
 - An agent's pill shows the icon of its installed app, such as Claude or ChatGPT. Never bundle those icons. Without one, use the orange dot.
 
 ## Controls
@@ -127,7 +128,8 @@ Buttons are 28 high, or 36 beside a field. Corners are 6, or 8 around a group.
 - It has a thin outline and a soft shadow, because it floats over other apps.
 - It always has a close button. Esc also closes it, except while an agent's question waits.
 - An offer, such as searching the web, shows its key on the button: "Enter ↵". Enter accepts it, and any other key dismisses it.
-- With Reduce Motion on, it fades instead of growing, and the waveform stops moving on its own.
+- A result's icon springs in once, in about a third of a second. The direction fits the action: next and play come from the left, previous from the right, pause closes in from the sides, saved items drop from above, and an error comes from the right. It never loops.
+- With Reduce Motion on, the pill and its icons fade instead of growing or moving, and the waveform stops moving on its own.
 
 ### Chips: several things at once
 
@@ -137,7 +139,7 @@ One command can do up to five things. The pill then shows a chip for each, in th
 - A part that failed is a dark red chip, `#3A1517` with `#FFB3B5` text, that says why: "No app called Instagram".
 - Chips wrap onto new rows at 300 wide. Longer text ends in "…". The time and close button stay on the first row.
 - An answer goes below the chips as plain text. A marigold speaker shows by the time while it is read aloud.
-- One action alone keeps the normal result with its dot. No chip.
+- One action alone keeps the normal result with its icon. No chip.
 - VoiceOver reads the full sentence, such as "Opened Notes".
 
 ### Messages from agents

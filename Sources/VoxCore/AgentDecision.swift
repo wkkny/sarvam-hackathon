@@ -167,6 +167,7 @@ private struct Context {
         case "task_control": return args.command.flatMap(TaskCommand.init).map { .controlTask($0, agent) }
         case "save_for_later": return text(args.text).map { .saveForLater($0) }
         case "remember_word": return text(args.word).flatMap { Word($0) }.map { .rememberWord($0) }
+        case "see_screen": return .lookAtScreen
         case "ask_user": return text(args.question).map { .askUser(question: $0) }
         default: return nil
         }

@@ -93,7 +93,7 @@ Everything else goes to the agent: a name that is only close, two requests in on
 
 ### The agent decides
 
-The default agent gets the command and a small state: installed apps, the app in front, what is playing, project names, and the latest task. It replies with JSON calls and has no tools of its own in this step. The rules are in `AgentRules.swift`, tested on 106 phrases on 24 Dec.
+The default agent gets the command and a small state: installed apps, the app in front, what is playing, project names, and the latest task. It replies with JSON calls and has no tools of its own in this step. The rules are in `AgentRules.swift`, tested on 113 phrases on 24 Dec.
 
 | Tool | When |
 |---|---|
@@ -104,6 +104,7 @@ The default agent gets the command and a small state: installed apps, the app in
 | `open_search` | The user wants to look through results: shopping, videos, places, images, a named site |
 | `look_up` | A live fact: scores, weather, prices, news. For now Vox opens a browser search, because agents took 7–10 s and could miss the answer. Compare Codex's web search before changing this |
 | `answer` | Something the model already knows that does not change. Never uses the internet |
+| `see_screen` | Anything about the window in front or what is selected in it. Vox takes one picture of that window, never the whole screen, and asks the agent again with it. Only answers, searches and saving may come out of that, because a page could hold a trick. Sarvam alone gets the text in the picture, read on the Mac. Vox keeps no picture |
 | `find_files` | A file on this Mac |
 | `work` | Read or change a project, or run something in it. With `size`, and `agent`, `project` and `continues` when said |
 | `use_mac` | Anything else to find out or do on the Mac or in the user's accounts, such as their GitHub username, battery or disk space. No project |
@@ -239,7 +240,7 @@ Every task gets a small MCP server, `vox mcp`, that talks to the running app ove
 | `open` | Opens an app, a site search or a file, with the safe-opening rules in SPEC.md |
 | `find_files` | Lists files by name, as `vox find` does |
 | `hand_over` | For small tasks: passes the work on as a big task, with notes |
-| `see_screen` | A picture of the window the user is looking at. No question if the user's own words were about the screen, such as "yeh error kya hai?". **Otherwise it asks every time** |
+| `see_screen`, for a running task (not built) | A picture of the window the user is looking at. No question if the user's own words were about the screen, such as "yeh error kya hai?". **Otherwise it asks every time** |
 
 - They follow the same limits as the CLI. They can never approve the agent's own request, press keys, or start the microphone.
 - Agents the user started outside Vox can keep using `vox ask`, `say`, `run` and `find`, and get the rest through `SKILL.md`. `see_screen` is only for tasks started in Vox.

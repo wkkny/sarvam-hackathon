@@ -62,7 +62,14 @@ private let plain = """
     Gmail mein Zomato wali mail dhundo|open_search:Gmail
     what is my GitHub username|use_mac:small
     mera GitHub username kya hai|use_mac:small
-    Can you see my screen?|answer
+    Can you see my screen?|see_screen
+    meri screen pe kya dikh raha hai|see_screen
+    yeh error kya hai|see_screen
+    is page ko summarise karo|see_screen
+    translate this to Hindi|see_screen
+    என் ஸ்க்ரீன்ல என்ன இருக்கு|see_screen
+    yeh gaana kiska hai|see_screen/look_up/answer/use_mac
+    yeh mail kisne bheja hai|see_screen
     battery kitni bachi hai|use_mac:small
     mere Mac mein kitni jagah khaali hai|use_mac:small
     show my open pull requests on GitHub|use_mac/open_search:github
@@ -139,6 +146,7 @@ private func show(_ action: Action, _ state: DecisionState, _ command: String) -
     case .controlTask(let command, let agent): ("task_control", [command.rawValue, agent?.rawValue].compactMap(\.self))
     case .saveForLater(let text): ("save_for_later", [text])
     case .rememberWord(let word): ("remember_word", [word.text])
+    case .lookAtScreen: ("see_screen", [])
     case .askUser(let question): ("ask_user", [question])
     case .startFocus: ("start_focus", [])
     }

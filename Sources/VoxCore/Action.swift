@@ -36,6 +36,8 @@ public enum Action: Equatable, Sendable {
     case work(WorkRequest)
     /// Nil means the latest task.
     case controlTask(TaskCommand, CodingAgent?)
+    /// Needs a look at the window first, which gives other actions.
+    case lookAtScreen
     /// A wrong guess would matter, so ask first.
     case askUser(question: String)
 
@@ -85,6 +87,7 @@ public enum Action: Equatable, Sendable {
             guard let command = args.command.flatMap(MediaCommand.init) else { return nil }
             // The model is not asked which player. `MediaPlayer.assign` works it out from the command.
             self = .media(command, on: nil)
+        case "look_at_screen": self = .lookAtScreen
         case "answer":
             guard let answer = text(args.text) else { return nil }
             self = .answer(text: answer, language: text(args.language))

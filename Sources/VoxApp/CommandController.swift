@@ -85,6 +85,7 @@ final class CommandController {
         Task { await AgentSettings.shared.decider() }
         appScan = Task { apps = await Task.detached { AppIndex.scan() }.value }
         Task { projects = await Task.detached { ProjectIndex.scan() }.value }
+        Task { if ScreenReader.isOn, await AgentSettings.shared.decider() == nil { await ScreenReader.warmUp() } }
     }
 
     func reloadKey() { clients = KeyStore.sarvam.load().map { SpeechClients(SarvamClient(key: $0)) } }
@@ -345,7 +346,8 @@ final class CommandController {
         // The recording may still be open if Sarvam answered early.
         timing.mark(.transcript)
         pill.show(.live(transcript))
-        let plan: Plan, byAgent: Bool
+        var plan: Plan
+        let byAgent: Bool
         do {
             let result = try await route(transcript, with: router)
             plan = result.plan
@@ -361,10 +363,47 @@ final class CommandController {
         }
         try Task.checkCancellation()
         timing.mark(.route)
+        if plan.actions.contains(.lookAtScreen) {
+            // Before anything else opens, so it is still what the user sees.
+            guard let seen = try await look(transcript) else { return }
+            plan = Plan(actions: plan.actions.flatMap { $0 == .lookAtScreen ? seen.actions : [$0] }, missed: plan.missed)
+        }
         if let action = plan.actions.first, plan.actions.count == 1, plan.missed == 0 {
             try await perform(action, transcript: transcript, byAgent: byAgent)
         } else {
             try await perform(plan.actions, missed: plan.missed, transcript: transcript, byAgent: byAgent)
+        }
+    }
+
+    /// Nil if Vox could not see the window, and has said so. An agent looks at a picture. Sarvam gets the text in it.
+    private func look(_ command: String) async throws -> Plan? {
+        guard ScreenReader.isOn else {
+            pill.show(.failure(L("Turn on “See my screen” in Settings")))
+            return nil
+        }
+        do {
+            let screen = try await ScreenReader.read(), command = WordBook(model.library.words).expand(command)
+            try Task.checkCancellation()
+            if let decider = await AgentSettings.shared.decider() {
+                do { return try await decider.look(command, at: screen, state: DecisionState(apps: apps), language: .saved) } catch {
+                    try Task.checkCancellation()
+                    NSLog("Vox: the agent couldn't read the window: \(VoxError(error).message)")
+                }
+            }
+            let text = await ScreenReader.withText(screen)
+            guard let client, text.text != nil || text.selection != nil else { throw VoxError.invalidReply }
+            return try await Router(client: client, answersIn: .saved).look(command, at: text)
+        } catch {
+            try Task.checkCancellation()
+            if case ScreenReader.Failure.needsPermission = error {
+                pill.show(.failure(L("Allow Vox under Screen Recording, then try again")))
+            } else {
+                let error = VoxError(error)
+                NSLog("Vox: couldn't read the window: \(error)")
+                if error.isKeyProblem { throw error }
+                pill.show(.failure(L("Couldn't read the screen")))
+            }
+            return nil
         }
     }
 
@@ -533,7 +572,7 @@ final class CommandController {
             model.library.saveForLater(item)
             return .init(kind: .later, text: L("Saved for later"), label: item)
         case .startFocus: return .init(kind: .unknown, text: L("Focus sessions are coming soon"), isFailure: true)
-        case .findFile, .openApp, .answer, .playOnSpotify, .media, .work, .controlTask, .askUser: return .init(kind: .unknown, text: "", isFailure: true)
+        case .findFile, .openApp, .answer, .playOnSpotify, .media, .work, .controlTask, .askUser, .lookAtScreen: return .init(kind: .unknown, text: "", isFailure: true)
         }
     }
 
@@ -598,6 +637,8 @@ final class CommandController {
             record(transcript, .media, line.text)
             finish(.result(line, elapsed))
         case .findFile: try await perform([action], missed: 0, transcript: transcript)
+        // `run` has already looked, and put what came of it in its place.
+        case .lookAtScreen: break
         case .startFocus: pill.show(.hint(L("Focus sessions are coming soon")))
         // An agent takes 7 to 10 seconds to look something up and can miss it, so the browser does it for now.
         case .lookUp(let query): try await perform(.webSearch(query: query), transcript: transcript)
@@ -924,6 +965,8 @@ final class CommandController {
             if outcome.line.isFailure { return failed(.failed, outcome.english) }
             return (.init(message: outcome.english, action: "file"), outcome.line)
         case .lookUp, .work, .controlTask, .askUser: return failed(.notAllowed, "Only the user can give work to an agent")
+        // Otherwise any program could see the screen through Vox.
+        case .lookAtScreen: return failed(.notAllowed, "Only the user can ask Vox about the screen")
         case .startFocus: return failed(.notAvailable, "Vox can't start focus sessions yet")
         }
     }
