@@ -107,7 +107,7 @@ struct LaterPage: View {
     var body: some View {
         PageLayout(title: L("Later")) {
             if model.library.later.isEmpty {
-                EmptyNote(title: L("Nothing saved"), detail: L("Say “Baad mein yaad dilana, book tickets” to save something without losing your place."))
+                EmptyNote(title: L("Nothing saved"), detail: L("Say “Remind me later to book tickets” to save something without losing your place."))
             } else {
                 Rows(items: model.library.later) { row($0) }
             }
@@ -142,7 +142,7 @@ struct WordsPage: View {
                 VoxField(prompt: L("Short for (optional)"), text: $shortFor).onSubmit(add)
                 Button(L("Add"), action: add).buttonStyle(VoxButton(kind: .primary, height: 36)).disabled(Word(text) == nil)
             } below: {
-                Text(L("Add names Vox gets wrong, or say “Remember the word Kubernetes”. If “standup” is short for “Slack”, then “standup kholo” opens Slack."))
+                Text(L("Add names Vox gets wrong, or say “Remember the word Kubernetes”. If “standup” is short for “Slack”, then “open standup” opens Slack."))
                     .role(.small).foregroundStyle(Color.quiet).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: 560, alignment: .leading)
             }

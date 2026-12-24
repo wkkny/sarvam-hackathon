@@ -10,7 +10,7 @@ struct HomePage: View {
             if model.warnsAboutFn { FnNotice() }
             if !model.hasKey || model.micStatus != .authorized { setupSteps }
             ControlRow(name: L("Type instead")) {
-                VoxField(prompt: "Slack kholo", text: $typed, icon: "chevron.right").onSubmit(runTyped)
+                VoxField(prompt: "Open Slack", text: $typed, icon: "chevron.right").onSubmit(runTyped)
                 Button(L("Run"), action: runTyped).buttonStyle(VoxButton(kind: .primary, height: 36))
                     .disabled(typed.trimmingCharacters(in: .whitespaces).isEmpty || !model.hasKey)
             }
@@ -124,11 +124,11 @@ struct HomePage: View {
     private var examples: some View {
         PageSection(name: L("Try saying")) {
             Rows(items: [
-                Example(phrase: "YouTube pe Arijit ke gaane laga do", result: L("Opens the YouTube results")),
-                Example(phrase: "Slack kholo", result: L("Opens the app")),
-                Example(phrase: "Aaj ka cricket score", result: L("Searches the web")),
-                Example(phrase: "Recursion kya hota hai?", result: L("Answers right away")),
-                Example(phrase: "Baad mein yaad dilana, book tickets", result: L("Saves it to Later")),
+                Example(phrase: "Search YouTube for Arijit Singh songs", result: L("Opens the YouTube results")),
+                Example(phrase: "Open Slack", result: L("Opens the app")),
+                Example(phrase: "Today's cricket score", result: L("Searches the web")),
+                Example(phrase: "What is recursion?", result: L("Answers right away")),
+                Example(phrase: "Remind me later to book tickets", result: L("Saves it to Later")),
             ]) { example in
                 HStack(alignment: .firstTextBaseline) {
                     Text(example.phrase).role(.label)

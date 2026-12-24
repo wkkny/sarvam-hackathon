@@ -53,7 +53,7 @@ public enum CLIArguments: Equatable {
     Examples:
       vox ask "Tests pass. Should I deploy to production?"
       vox say "The build finished with 2 warnings." --details report.md
-      vox run "Slack kholo"
+      vox run "Open Slack"
 
     Exit codes:
       0 done   1 failed   2 wrong usage   3 Vox is not running
@@ -83,7 +83,7 @@ public enum CLIArguments: Equatable {
             }
         }
         if let special { return (special, json) }
-        guard let name = words.first else { throw Mistake(message: "Say what to do, such as: vox run \"Slack kholo\"") }
+        guard let name = words.first else { throw Mistake(message: "Say what to do, such as: vox run \"Open Slack\"") }
         if name == "help" { return (.help, json) }
         guard let command = CLIRequest.Command(rawValue: name) else { throw Mistake(message: "Unknown command \(name)") }
 

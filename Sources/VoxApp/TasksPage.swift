@@ -8,7 +8,7 @@ struct TasksPage: View {
         let running = model.tasks.filter(\.isActive).sorted { $0.started > $1.started }
         let finished = model.tasks.filter { !$0.isActive }.sorted { ($0.ended ?? $0.started) > ($1.ended ?? $1.started) }
         PageLayout(title: L("Tasks")) {
-            if model.tasks.isEmpty { EmptyNote(title: L("No tasks yet"), detail: L("Say “Claude se bolo login ka bug theek kare” to give an agent some work.")) }
+            if model.tasks.isEmpty { EmptyNote(title: L("No tasks yet"), detail: L("Say “Ask Claude to fix the login bug” to give an agent some work.")) }
             if !running.isEmpty { PageSection(name: L("Running")) { rows(running) } }
             if !finished.isEmpty { PageSection(name: L("Finished")) { rows(finished) } }
         }
