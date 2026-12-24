@@ -66,7 +66,8 @@ struct HomePage: View {
         switch model.pill.state {
         case .listening: model.pill.isDictating ? L("Dictating") : L("Listening")
         case .live(let text): text
-        case .result(_, let title, _), .notice(_, let title, _): title
+        case .result(let line, _): line.text
+        case .notice(_, let title, _): title
         case .summary(let lines, _): lines.map { $0.label ?? $0.text }.joined(separator: " · ")
         default: nil
         }

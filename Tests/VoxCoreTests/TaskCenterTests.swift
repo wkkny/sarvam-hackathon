@@ -87,9 +87,6 @@ private let projects = (0...5).map { Project(folder: URL(filePath: "/tmp/project
     defer { try? FileManager.default.removeItem(at: file) }
     let session = FakeSession()
     let center = TaskCenter(open: { _, _ in session }, file: file)
-    #expect(throws: TaskCenter.StartError.noProjects) {
-        try center.start(.init(task: "work", size: .big), defaultAgent: .claude, projects: [])
-    }
     #expect(throws: TaskCenter.StartError.chooseProject(projects)) {
         try center.start(.init(task: "work", size: .big), defaultAgent: .claude, projects: projects)
     }
@@ -252,4 +249,18 @@ private let projects = (0...5).map { Project(folder: URL(filePath: "/tmp/project
 
 private extension AgentTask {
     var question: PermissionRequest? { if case .waiting(let request) = state { request } else { nil } }
+}
+
+@MainActor @Test func worksWithoutAnyProject() async throws {
+    let center = TaskCenter(open: { _, _ in FakeSession() }, file: nil)
+    func place(_ request: WorkRequest, _ projects: [Project]) async throws -> Project? {
+        _ = try center.start(request, defaultAgent: .claude, projects: projects)
+        defer { Task { await center.stopAll() } }
+        return center.latest?.project
+    }
+    #expect(try await place(.init(task: "GitHub username", size: .small, isOnMac: true), projects) == .mac)
+    #expect(try await place(.init(task: "fix it", size: .big), []) == .mac)
+    #expect(try await place(.init(task: "fix it", size: .big, project: "nowhere"), projects) == .mac)
+    // Work on the Mac says nothing about which project is next.
+    #expect(throws: TaskCenter.StartError.chooseProject(projects)) { try center.start(.init(task: "fix it", size: .big), defaultAgent: .claude, projects: projects) }
 }

@@ -13,14 +13,14 @@ enum Rehearsal {
 
     static func start() {
         let steps = (UserDefaults.standard.string(forKey: "rehearse") ?? "").split(separator: "|").map(String.init)
-        let pill = PillPanel(), projects = ProjectStore(isSaved: false), library = Library(file: nil)
+        let pill = PillPanel(), library = Library(file: nil)
         pill.alphaValue = 0
-        if let folder = UserDefaults.standard.string(forKey: "project") { projects.add(ProjectStore.find(in: URL(filePath: folder))) }
         let trigger = TalkTrigger { true }
         let model = AppModel(library: library, setup: ShortcutSetup(trigger: trigger, for: .command), dictation: ShortcutSetup(trigger: trigger, for: .dictation), pill: pill.model,
-                             hasKey: true, micStatus: .authorized, projects: projects)
+                             hasKey: true, micStatus: .authorized)
         let controller = CommandController(trigger: trigger, pill: pill, model: model) { say("opens Settings") }
         controller.rehearse { say("speaks \($0)") }
+        if let folder = UserDefaults.standard.string(forKey: "project") { controller.desk.projects = { [Project(folder: URL(filePath: folder))] } }
         Task {
             watch(pill.model)
             _ = await AgentSettings.shared.decider()

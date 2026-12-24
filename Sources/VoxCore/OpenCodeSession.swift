@@ -6,7 +6,7 @@ extension OpenCodeSession {
     private static let mode = "vox-task"
 
     static func open(_ job: AgentJob) async throws -> OpenCodeSession {
-        guard let folder = job.project?.folder, job.size != .lookUp else { throw AgentFailure.other("OpenCode needs a project") }
+        guard let folder = job.project?.folder, job.size != .lookUp else { throw AgentFailure.other("OpenCode needs a folder") }
         // The project's own settings could allow more than Vox does, and its plugins would run without a question.
         let environment = ["OPENCODE_CONFIG_CONTENT": config(job, folder: folder).text, "OPENCODE_DISABLE_PROJECT_CONFIG": "1"]
         return try await open(.openCode, ["acp"], environment: environment, folder: folder) { session in
@@ -27,7 +27,7 @@ extension OpenCodeSession {
             guard options.current("mode") == mode else { throw AgentFailure.other("OpenCode's settings don't let Vox ask before commands") }
             if let model = job.model ?? (job.size == .small ? CodingAgent.openCode.fastest(of: options.values("model")) : nil) { try await set("model", model) }
             if job.size == .small, options.values("effort").contains("low") { try await set("effort", "low") }
-            return (OpenCodeDialect(session: id, folder: folder.path, note: job.size == .big ? AgentPrompt.note : nil), id)
+            return (OpenCodeDialect(session: id, folder: folder.path, note: job.size == .big ? AgentPrompt.note(Project(folder: folder)) : nil), id)
         }
     }
 
@@ -49,7 +49,7 @@ extension OpenCodeSession {
     static func config(_ job: AgentJob, folder: URL) -> JSON {
         let rules: JSON = .object([("*", "deny")] + ["read", "glob", "grep", "list", "edit", "write", "bash", "shell", "external_directory"].map { ($0, "ask") })
         var agent: [(String, JSON)] = [("mode", "primary"), ("permission", rules)]
-        if job.size == .small { agent.append(("prompt", .string(AgentPrompt.small))) }
+        if job.size == .small { agent.append(("prompt", .string(AgentPrompt.small(Project(folder: folder))))) }
         var config: [(String, JSON)] = [("share", "disabled"), ("default_agent", .string(mode)), ("permission", rules), ("agent", .object([(mode, .object(agent))]))]
         if job.size == .big, let file = AgentPrompt.instructions("AGENTS.md", in: folder) { config.append(("instructions", [.string(file.path)])) }
         return .object(config)

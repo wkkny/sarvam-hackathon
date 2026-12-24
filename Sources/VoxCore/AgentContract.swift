@@ -2,12 +2,17 @@ import Foundation
 
 // What the agent sessions, the task engine, the router and the interface share. See SPEC-agents.md.
 
-/// A folder the user allows agents to work in.
+/// A folder an agent works in.
 public struct Project: Codable, Hashable, Identifiable, Sendable {
     public let folder: URL
     public init(folder: URL) { self.folder = folder.standardizedFileURL }
     public var id: String { folder.path }
     public var name: String { folder.lastPathComponent }
+
+    /// For work that is about the Mac or the user's accounts, not about code. The agent starts in an empty folder of Vox's own, because
+    /// agents read and change whatever is in the folder they start in. For anything else they ask Vox.
+    public static let mac = Project(folder: .applicationSupportDirectory.appending(path: "Vox/Workspace", directoryHint: .isDirectory))
+    public var isMac: Bool { folder.path == Self.mac.folder.path }
 }
 
 public enum JobSize: String, Codable, Sendable {
@@ -189,13 +194,16 @@ public struct WorkRequest: Equatable, Sendable {
     public var project: String?
     /// Adds to the latest task instead of starting a new one.
     public var continues: Bool
+    /// About the Mac or an account, not code in a project.
+    public var isOnMac: Bool
 
-    public init(task: String, size: JobSize, agent: CodingAgent? = nil, project: String? = nil, continues: Bool = false) {
+    public init(task: String, size: JobSize, agent: CodingAgent? = nil, project: String? = nil, continues: Bool = false, isOnMac: Bool = false) {
         self.task = task
         self.size = size
         self.agent = agent
         self.project = project
         self.continues = continues
+        self.isOnMac = isOnMac
     }
 }
 

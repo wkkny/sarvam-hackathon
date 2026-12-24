@@ -7,16 +7,22 @@ enum PillSnapshots {
     static func write(to folder: URL) {
         let choices = ["Google Chrome", "Google Drive", "Google Docs"].map { Choice(title: $0, detail: "App") {} }
         func app(_ name: String) -> ResultLine { .opened(.init(name: name, url: URL(filePath: "/System/Applications/\(name).app"))) }
-        let states: [(String, PillState)] = [
+        func cached(_ line: ResultLine) -> ResultLine {
+            var line = line
+            if let site = line.site, let image = SiteIcon.cached(site) { line.icon = NSImage(cgImage: image, size: .zero) }
+            return line
+        }
+        var states: [(String, PillState)] = [
+            ("gmail", .result(cached(.opened(Site.named("Gmail")!)), nil)),
             ("1-listening", .listening(isReady: true)), ("2-live", .live("YouTube pe Arijit ke gaane laga do")),
             ("3-long", .live("Mujhe kal shaam wali meeting ke notes chahiye aur uske baad wala budget sheet bhi kholo please, jo maine Priya ke saath banaya tha")),
             ("4-result", .result(.site, "Searched YouTube", .milliseconds(312))),
             ("5-answer", .answer("रिकर्शन एक ऐसी तकनीक है जिसमें कोई फंक्शन खुद को ही कॉल करता है, जब तक कोई बेस केस न आ जाए।", to: "Recursion kya hota hai?")),
             ("6-choices", .choices("Which app?", choices)), ("7-offer", .offer("No app called Instagram", Choice(title: "Search the web") {})),
-            ("8-failure", .failure("Didn't catch that")), ("9-app", .result(.app, "Opened Slack", .milliseconds(148))),
+            ("8-failure", .failure("Didn't catch that")), ("9-app", .result(app("Notes"), .milliseconds(148))),
             ("12-several", .summary([app("Notes"), app("Calculator")], .milliseconds(212))),
             ("13-with-answer", .summary([app("Calculator"), .init(kind: .answer, text: "Recursion ek technique hai jismein function khud ko call karta hai.")], .milliseconds(301))),
-            ("14-mixed", .summary([app("Notes"), .searched(.youtube, "Arijit Singh"), .init(kind: .later, text: "Saved for later", label: "Book the train tickets for Diwali before the prices go up"), .init(kind: .web, text: "Searched the web", label: "weather"), app("Mail")], .milliseconds(240))),
+            ("14-mixed", .summary([app("Notes"), cached(.searched(.youtube, "Arijit Singh")), .init(kind: .media, text: "Paused", media: .pause), .init(kind: .later, text: "Saved for later", label: "Book the train tickets for Diwali before the prices go up"), .init(kind: .web, text: "Searched the web", label: "weather"), app("Mail")], .milliseconds(240))),
             ("15-one-failed", .summary([app("Notes"), .init(kind: .app, text: L("No app called %@", "Instagram"), isFailure: true)], .milliseconds(198))),
             ("16-two-answers", .summary([.init(kind: .answer, text: "2 + 2 is 4."), .init(kind: .answer, text: "The capital of Assam is Dispur.")], .milliseconds(260))),
             ("10-later", .result(.later, "Saved for later", .milliseconds(274))), ("11-web", .result(.web, "Searched the web", .milliseconds(291))),
@@ -26,19 +32,30 @@ enum PillSnapshots {
             ("35-copied-permission", .notice(.dictation, L("Copied"), help: L("To paste, allow Vox under Accessibility in System Settings."))),
         ]
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        for command in MediaCommand.allCases {
+            for suffix in ["", " · Spotify"] {
+                let line = ResultLine(kind: .media, text: command.title + suffix, media: command)
+                states.append(("media-\(command.rawValue)\(suffix.isEmpty ? "" : "-player")", .result(line, nil)))
+            }
+        }
         writeAgents(to: folder)
-        writeTasks(to: folder)
+        let motion = PillModel()
+        motion.state = .summary([app("Notes"), .init(kind: .media, text: "Next", media: .next),
+                                 .init(kind: .media, text: "Paused", media: .pause)], nil)
+        draw(motion, to: folder.appending(path: "motion.png"), frames: true)
+
         for (name, state) in states {
             let model = PillModel()
             model.level = -22
             model.isDictating = name.contains("dictating")
             model.state = state
-            let renderer = ImageRenderer(content: PillView(model: model).frame(width: 520, height: 230).background(Color(white: 0.85)))
+            let renderer = ImageRenderer(content: PillView(model: model).environment(\.staticResult, true).frame(width: 520, height: 230).background(Color(white: 0.85)))
             renderer.scale = 2
-            guard let image = renderer.nsImage, let tiff = image.tiffRepresentation,
-                  let png = NSBitmapImageRep(data: tiff)?.representation(using: .png, properties: [:]) else { continue }
+            guard let image = renderer.cgImage,
+                  let png = NSBitmapImageRep(cgImage: image).converting(to: .sRGB, renderingIntent: .default)?.representation(using: .png, properties: [:]) else { continue }
             try? png.write(to: folder.appending(path: "\(name).png"))
         }
+        writeTasks(to: folder)
     }
 
     private static func writeAgents(to folder: URL) {
@@ -69,7 +86,7 @@ enum PillSnapshots {
         UserDefaults.standard.removeObject(forKey: "talkShortcut")
         let trigger = TalkTrigger()
         print("new user", TalkShortcut.saved(for: .command).description)
-        let appModel = AppModel(library: Library(file: nil), setup: ShortcutSetup(trigger: trigger, for: .command), dictation: ShortcutSetup(trigger: trigger, for: .dictation), pill: PillModel(), hasKey: true, micStatus: .authorized, projects: ProjectStore(isSaved: false))
+        let appModel = AppModel(library: Library(file: nil), setup: ShortcutSetup(trigger: trigger, for: .command), dictation: ShortcutSetup(trigger: trigger, for: .dictation), pill: PillModel(), hasKey: true, micStatus: .authorized)
         let window = MainWindow.make(appModel)
         window.appearance = NSAppearance(named: .darkAqua)
         window.setFrameOrigin(.init(x: -5000, y: -5000))
@@ -84,12 +101,22 @@ enum PillSnapshots {
     }
 
     /// In a window, because scrolling text is not drawn by ImageRenderer.
-    private static func draw(_ model: PillModel, to file: URL) {
+    private static func draw(_ model: PillModel, to file: URL, frames: Bool = false) {
         let view = NSHostingView(rootView: PillView(model: model).background(Color(white: 0.85)))
         let window = NSWindow(contentRect: .init(x: -5000, y: -5000, width: 520, height: 500), styleMask: .borderless, backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = view
         window.orderFrontRegardless()
+        if frames {
+            let start = Date()
+            for time in [30, 70, 110, 170, 260, 380] {
+                RunLoop.main.run(until: start.addingTimeInterval(Double(time) / 1000))
+                guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { continue }
+                view.cacheDisplay(in: view.bounds, to: rep)
+                let frame = file.deletingLastPathComponent().appending(path: "frame-\(time).png")
+                try? rep.representation(using: .png, properties: [:])?.write(to: frame)
+            }
+        }
         RunLoop.main.run(until: .now + 0.5)
         guard let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { return }
         view.cacheDisplay(in: view.bounds, to: rep)
@@ -243,10 +270,9 @@ enum PillSnapshots {
                 for word in [Word("Kubernetes"), Word("standup", shortFor: "Slack"), Word("Aarohi Deshmukh")] { library.add(word!) }
             }
             let trigger = TalkTrigger()
-            let model = AppModel(library: library, setup: ShortcutSetup(trigger: trigger, for: .command), dictation: ShortcutSetup(trigger: trigger, for: .dictation), pill: PillModel(), hasKey: !isEmpty, micStatus: isEmpty ? .notDetermined : .authorized, projects: ProjectStore(isSaved: false))
+            let model = AppModel(library: library, setup: ShortcutSetup(trigger: trigger, for: .command), dictation: ShortcutSetup(trigger: trigger, for: .dictation), pill: PillModel(), hasKey: !isEmpty, micStatus: isEmpty ? .notDetermined : .authorized)
             if !isEmpty {
                 model.tasks = tasks
-                model.projects.add([vox, longProject])
             }
             model.hasElevenLabsKey = !isEmpty
             model.macOSUsesFn = isEmpty
@@ -269,8 +295,6 @@ enum PillSnapshots {
                     model.show(task: model.tasks[index].id)
                     shoot(window, to: folder.appending(path: "page-\(name)-task-\(title).png"))
                 }
-                model.showProjects()
-                shoot(window, to: folder.appending(path: "page-\(name)-projects.png"))
             }
             // Change the theme with the window open, as in Settings, so a view that misses the change shows up here.
             if name != "empty" {

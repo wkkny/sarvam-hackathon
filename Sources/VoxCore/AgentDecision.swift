@@ -38,7 +38,7 @@ public struct DecisionState: Sendable {
         if let playing { fields.append(("playing", ["player": .string(playing.player), "state": playing.isPaused ? "paused" : "playing"])) }
         fields.append(("projects", .array(projects.map { .string($0) })))
         if let latestTask, let project = latestTask.project {
-            var task: [(String, JSON)] = [("agent", .string(latestTask.agent.rawValue.lowercased())), ("project", .string(project.name)),
+            var task: [(String, JSON)] = [("agent", .string(latestTask.agent.rawValue.lowercased())), ("project", project.isMac ? nil : .string(project.name)),
                                           ("request", .string(String(latestTask.request.prefix(200)))), ("state", .string(latestTask.state.name))]
             if let ended = latestTask.ended { task.append(("ended_minutes_ago", .number((max(0, now.timeIntervalSince(ended)) / 60).rounded()))) }
             fields.append(("task", .object(task)))
@@ -157,8 +157,11 @@ private struct Context {
         case "find_files":
             let day = args.modified?.lowercased()
             return text(args.query).map { .findFile(query: $0, type: text(args.type), modified: day == "today" || day == "yesterday" ? day : nil) }
-        case "work":
+        case "work", "use_mac":
             guard let size = args.size.map(JobSize.init) ?? .small, size != .lookUp else { return nil }
+            if call.tool == "use_mac" {
+                return .work(.init(task: task(text(args.task)), size: size, agent: agent, continues: args.continues == true && state.latestTask?.project?.isMac == true, isOnMac: true))
+            }
             let project = text(args.project)
             return .work(.init(task: task(text(args.task)), size: size, agent: agent, project: project, continues: continues(args.continues == true, agent, project)))
         case "task_control": return args.command.flatMap(TaskCommand.init).map { .controlTask($0, agent) }
@@ -204,7 +207,7 @@ private struct Context {
         if let agent, agent != latest.agent { return false }
         if let project, AppIndex.normalize(project) != AppIndex.normalize(folder.name) { return false }
         if said { return true }
-        guard agent == nil, project == nil, !latest.isActive, let ended = latest.ended else { return false }
+        guard !folder.isMac, agent == nil, project == nil, !latest.isActive, let ended = latest.ended else { return false }
         return now.timeIntervalSince(ended) < 600
     }
 }

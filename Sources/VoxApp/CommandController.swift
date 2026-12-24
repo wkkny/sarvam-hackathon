@@ -20,6 +20,7 @@ final class CommandController {
     private var clients: SpeechClients?
     private var apps = AppIndex(apps: [])
     private var appScan: Task<Void, Never>?
+    private var projects: [Project] = []
 
     /// The current command. Starting or cancelling one replaces it, so late results are ignored.
     private var command: Task<Void, Never>?
@@ -83,6 +84,7 @@ final class CommandController {
         startDesk()
         Task { await AgentSettings.shared.decider() }
         appScan = Task { apps = await Task.detached { AppIndex.scan() }.value }
+        Task { projects = await Task.detached { ProjectIndex.scan() }.value }
     }
 
     func reloadKey() { clients = KeyStore.sarvam.load().map { SpeechClients(SarvamClient(key: $0)) } }
@@ -95,6 +97,7 @@ final class CommandController {
         desk.speak = { text, language in speak("[\(language)] \(text)") }
         pill.onHidden = { [weak self] in Task { self?.desk.showNext() } }
         appScan = Task { apps = await Task.detached { AppIndex.scan() }.value }
+        Task { projects = await Task.detached { ProjectIndex.scan() }.value }
     }
     #endif
 
@@ -376,7 +379,7 @@ final class CommandController {
             self.playing = nil
             self.asked = nil
             let state = DecisionState(apps: apps, front: NSWorkspace.shared.frontmostApplication?.localizedName, playing: playing,
-                                      projects: model.projects.projects.map(\.name), latestTask: tasks.first { $0.project != nil }, asked: asked)
+                                      projects: projects.prefix(30).map(\.name), latestTask: tasks.first { $0.project != nil }, asked: asked)
             do {
                 let plan = try await decider.decide(WordBook(model.library.words).expand(command), state: state, language: .saved)
                 return (plan.openingSites(insteadOf: apps), true, false)
@@ -387,6 +390,15 @@ final class CommandController {
         }
         let result = try await router.route(command)
         return (result.plan.openingSites(insteadOf: apps), false, result.guessed)
+    }
+
+    /// Looks again, as the project may be new. In Documents and the like only if it is nowhere else, because macOS then asks the user.
+    private func findProjects(for request: WorkRequest) async {
+        guard !request.isOnMac else { return }
+        projects = await Task.detached { ProjectIndex.scan() }.value
+        if projects.isEmpty || request.project.map({ ProjectIndex.matches($0, in: projects).isEmpty }) == true {
+            projects = await Task.detached { ProjectIndex.scan(everywhere: true) }.value
+        }
     }
 
     private enum AppPick { case open(InstalledApp), confirm(InstalledApp), several([InstalledApp]), missing(String) }
@@ -464,7 +476,7 @@ final class CommandController {
             if !opened.isEmpty { outcome.insert(L("Opened %@", Localizer.shared.list(opened)), at: 0) }
             record(transcript, all.first { !$0.isFailure }?.kind ?? .unknown, outcome.joined(separator: " · "))
             if all.count == 1, let line = all.first, line.kind == .file {
-                pill.show(line.isFailure ? .failure(line.text) : .result(.file, line.text, elapsed))
+                pill.show(line.isFailure ? .failure(line.text) : .result(line, elapsed))
             } else {
                 pill.show(.summary(all, elapsed))
             }
@@ -527,7 +539,7 @@ final class CommandController {
 
     private static func line(for outcome: MediaOutcome, _ command: MediaCommand, _ player: MediaPlayer?) -> ResultLine {
         switch outcome {
-        case .done: .init(kind: .media, text: command.title)
+        case .done: .init(kind: .media, text: command.title + (player.map { " · \($0.name)" } ?? ""), media: command)
         case .nothingToControl where player == .youtube && command == .resume: .init(kind: .media, text: L("No YouTube video to resume"), isFailure: true)
         case .nothingToControl: .init(kind: .media, text: player.map { L("Nothing is playing on %@", $0.name) } ?? L("Couldn't control the player"), isFailure: true)
         case .failed where player != nil && !MediaControl.isAllowed: .init(kind: .media, text: L("Allow Accessibility for Vox to control %@", player!.name), isFailure: true)
@@ -537,7 +549,7 @@ final class CommandController {
 
     private static func line(for outcome: Spotify.Outcome, _ query: String) -> ResultLine {
         switch outcome {
-        case .playing(let song): .init(kind: .media, text: L("Playing %@", song), label: song)
+        case .playing(let song): .init(kind: .media, text: L("Playing %@", song), label: song, media: .resume)
         case .searched: .init(kind: .media, text: L("Press play in Spotify"), label: "\(query) · Spotify")
         case .needsPermission: .init(kind: .media, text: L("Allow Accessibility for Vox to play songs"), isFailure: true)
         case .notInstalled: .init(kind: .media, text: L("No app called %@", "Spotify"), isFailure: true)
@@ -552,13 +564,13 @@ final class CommandController {
             guard !line.isFailure else { return pill.show(.failure(line.text)) }
             let elapsed = timing.mark(.action)
             record(transcript, .media, line.text)
-            finish(.result(.media, line.text, elapsed))
+            finish(.result(line, elapsed))
         case .webSearch(let query):
-            open(SearchURL.web(query), title: L("Searched the web"), kind: .web, transcript)
+            open(SearchURL.web(query), line: .init(kind: .web, text: L("Searched the web")), transcript)
         case .siteSearch(let site, let query):
-            open(SearchURL.site(site, query), title: L("Searched %@", site.name), kind: .site, transcript)
+            open(SearchURL.site(site, query), line: .searched(site, query), transcript)
         case .openSite(let site):
-            open(site.home, title: L("Opened %@", site.name), kind: .web, transcript)
+            open(site.home, line: .opened(site), transcript)
         case .openApp(let name):
             switch pick(name, saidIn: transcript, byAgent: byAgent) {
             case .missing(let name):
@@ -584,12 +596,15 @@ final class CommandController {
             let elapsed = timing.mark(.action)
             guard !line.isFailure else { return pill.show(.failure(line.text)) }
             record(transcript, .media, line.text)
-            finish(.result(.media, line.text, elapsed))
+            finish(.result(line, elapsed))
         case .findFile: try await perform([action], missed: 0, transcript: transcript)
         case .startFocus: pill.show(.hint(L("Focus sessions are coming soon")))
         // An agent takes 7 to 10 seconds to look something up and can miss it, so the browser does it for now.
         case .lookUp(let query): try await perform(.webSearch(query: query), transcript: transcript)
-        case .work(let request): desk.start(request, quietly: quietly)
+        case .work(let request):
+            await findProjects(for: request)
+            try Task.checkCancellation()
+            desk.start(request, quietly: quietly)
         case .controlTask(let command, let agent): desk.control(command, agent)
         case .askUser(let question):
             asked = (.init(command: transcript, question: question), .now)
@@ -679,10 +694,7 @@ final class CommandController {
         desk.client = { [weak self] in self?.client }
         desk.isBusy = { [weak self] in self?.inbox.isBusy() ?? true }
         desk.stopSpeaking = { [weak self] in self?.stopSpeaking() }
-        desk.openProjects = { [weak self] in
-            self?.model.goesToProjects = true
-            self?.openSettings()
-        }
+        desk.projects = { [weak self] in self?.projects ?? [] }
         desk.speak = { [weak self] text, language in
             guard let self, UserDefaults.standard.object(forKey: Speaker.agentKey) as? Bool ?? true, let clients, let voice = Voice(for: text, language: language) else { return }
             speak(clients.speech(text, voice: voice))
@@ -720,18 +732,18 @@ final class CommandController {
         return (.init(kind: .file, text: L("Opened %@", name)), "Opened " + name)
     }
 
-    private func open(_ url: URL, title: String, kind: HistoryItem.Kind, _ transcript: String) {
+    private func open(_ url: URL, line: ResultLine, _ transcript: String) {
         guard NSWorkspace.shared.open(url) else { return pill.show(.failure(L("Couldn't open the browser"))) }
         let elapsed = timing.mark(.action)
-        record(transcript, kind, title)
-        finish(.result(kind, title, elapsed))
+        record(transcript, line.kind, line.text)
+        finish(.result(line, elapsed))
     }
 
     private func launch(_ app: InstalledApp, _ transcript: String, timed: Bool) {
         let elapsed = timed ? timing.mark(.action) : nil
         open(app)
         record(transcript, .app, L("Opened %@", app.name), isTimed: timed)
-        finish(.result(.app, L("Opened %@", app.name), elapsed))
+        finish(.result(.opened(app), elapsed))
     }
 
     private func open(_ app: InstalledApp) {
@@ -851,7 +863,7 @@ final class CommandController {
             model.library.record(.init(command: command, kind: first.kind, outcome: lines.map(\.text).joined(separator: " · ")))
             // Answers go to the agent, not onto the user's screen.
             let shown = lines.filter { $0.kind != .answer }
-            if !shown.isEmpty, pill.model.state.canBeReplaced { pill.show(shown.count == 1 ? .result(shown[0].kind, shown[0].text, nil) : .summary(shown, nil)) }
+            if !shown.isEmpty, pill.model.state.canBeReplaced { pill.show(shown.count == 1 ? .result(shown[0], nil) : .summary(shown, nil)) }
         }
         guard parts.count > 1 else { return parts[0] }
         var reply = CLIReply()

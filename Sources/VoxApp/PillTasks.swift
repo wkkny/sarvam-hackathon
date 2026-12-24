@@ -18,7 +18,7 @@ struct TaskRow: View {
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .accessibilityElement(children: .ignore)
-                .accessibilityLabel([task.agent.title, task.project?.name, task.status].compactMap(\.self).joined(separator: ", "))
+                .accessibilityLabel([task.agent.title, task.projectName, task.status].compactMap(\.self).joined(separator: ", "))
                 if others > 0 {
                     Text("+\(others)").font(Typeface.sans.font(13, weight: 500)).monospacedDigit().foregroundStyle(Color.pillQuiet)
                         .help(L("%@ more running", "\(others)")).accessibilityLabel(L("%@ more running", "\(others)"))
@@ -44,7 +44,7 @@ struct PermissionCard: View {
                 AgentBadge(sender: task.agent.title)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(request.title).font(Typeface.sans.font(15, weight: 500)).lineLimit(2)
-                    Text(task.project.map { "\(task.agent.title) · \($0.name)" } ?? task.agent.title).font(Typeface.sans.font(13)).foregroundStyle(Color.pillQuiet)
+                    Text(task.byline).font(Typeface.sans.font(13)).foregroundStyle(Color.pillQuiet)
                         .lineLimit(1).truncationMode(.middle)
                 }
             }
@@ -112,7 +112,7 @@ struct TaskResult: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 10) {
                 if task.failure == nil { AgentBadge(sender: task.agent.title) } else { Badge(icon: "exclamationmark", color: .pillError) }
-                Text(task.project.map { "\(task.agent.title) · \($0.name)" } ?? task.agent.title).font(Typeface.sans.font(14)).foregroundStyle(Color.pillQuiet)
+                Text(task.byline).font(Typeface.sans.font(14)).foregroundStyle(Color.pillQuiet)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
                 Image(systemName: "speaker.wave.2.fill").font(.system(size: 12, weight: .semibold)).foregroundStyle(HistoryItem.Kind.agent.pillColor)

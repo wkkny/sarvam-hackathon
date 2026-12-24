@@ -39,23 +39,25 @@ struct Choice: Identifiable {
     let run: () -> Void
 }
 
-/// One thing that happened, when a command asked for several.
+/// One action, shown alone or as a chip in a summary.
 struct ResultLine: Equatable {
     let kind: HistoryItem.Kind
     let text: String
     /// The chip's few words, such as an app's name. Nil uses `text`.
     var label: String?
     var icon: NSImage?
+    var site: Site?
+    var media: MediaCommand?
     var isFailure = false
 
     static func opened(_ app: InstalledApp) -> Self {
         .init(kind: .app, text: L("Opened %@", app.name), label: app.name, icon: NSWorkspace.shared.icon(forFile: app.url.path))
     }
 
-    static func opened(_ site: Site) -> Self { .init(kind: .web, text: L("Opened %@", site.name), label: site.name) }
+    static func opened(_ site: Site) -> Self { .init(kind: .web, text: L("Opened %@", site.name), label: site.name, site: site) }
 
     static func searched(_ site: Site, _ query: String) -> Self {
-        .init(kind: .site, text: L("Searched %@", site.name), label: "\(query) · \(site.name)")
+        .init(kind: .site, text: L("Searched %@", site.name), label: "\(query) · \(site.name)", site: site)
     }
 }
 
@@ -63,7 +65,11 @@ enum PillState {
     case hidden
     case listening(isReady: Bool)
     case live(String)
-    case result(HistoryItem.Kind, String, Duration?)
+    case result(ResultLine, Duration?)
+
+    static func result(_ kind: HistoryItem.Kind, _ text: String, _ elapsed: Duration?) -> Self {
+        .result(.init(kind: kind, text: text), elapsed)
+    }
     /// A result that needs a line of help under it.
     case notice(HistoryItem.Kind, String, help: String)
     case summary([ResultLine], Duration?)

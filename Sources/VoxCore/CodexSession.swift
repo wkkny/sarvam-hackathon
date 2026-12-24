@@ -4,9 +4,9 @@ typealias CodexSession = RPCSession<CodexDialect>
 
 extension CodexSession {
     static func open(_ job: AgentJob) async throws -> CodexSession {
-        guard let folder = job.project?.folder, job.size != .lookUp else { throw AgentFailure.other("Codex needs a project") }
+        guard let folder = job.project?.folder, job.size != .lookUp else { throw AgentFailure.other("Codex needs a folder") }
         // It likes to edit with `sed` and to chain commands, and then the user must click to approve one long command.
-        let instructions = (job.size == .small ? AgentPrompt.small : try AgentPrompt.big(folder, instructions: "AGENTS.md"))
+        let instructions = (job.size == .small ? AgentPrompt.small(Project(folder: folder)) : try AgentPrompt.big(Project(folder: folder), instructions: "AGENTS.md"))
             + " Always edit files with apply_patch, never with shell commands. Run each shell command on its own, as the user approves them one by one."
         return try await open(.codex, arguments(folder), folder: folder) { session in
             _ = try await session.call("initialize", ["clientInfo": ["name": "vox", "version": "1"], "capabilities": ["experimentalApi": true]])
@@ -37,6 +37,8 @@ extension CodexSession {
     static func arguments(_ folder: URL) -> [String] {
         let trust = trustKeys(folder).map { "\(toml($0))={trust_level=\"untrusted\"}" }.joined(separator: ",")
         return ["app-server", "-c", "projects={\(trust)}", "-c", "web_search=\"disabled\"", "-c", "notify=[]"]
+            // Questions about an account need it, and Vox has already allowed the command. In a project, Codex asks for it separately.
+            + (Project(folder: folder).isMac ? ["-c", "sandbox_workspace_write.network_access=true"] : [])
             + ["apps", "plugins", "hooks", "multi_agent", "goals"].flatMap { ["--disable", $0] }
     }
 

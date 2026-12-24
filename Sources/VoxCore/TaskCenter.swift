@@ -2,7 +2,7 @@ import Foundation
 import Observation
 
 @MainActor @Observable public final class TaskCenter {
-    public enum StartError: Error, Equatable { case noProjects, chooseProject([Project]) }
+    public enum StartError: Error, Equatable { case chooseProject([Project]) }
     public enum Change: Equatable, Sendable {
         case needsPermission(UUID, PermissionRequest, PermissionPolicy.Verdict)
         /// The question on screen no longer needs an answer.
@@ -72,24 +72,28 @@ import Observation
                                          models: [CodingAgent: String] = [:], note: String = "") throws -> UUID {
         let date = now()
         let previous = latest.flatMap { task -> AgentTask? in
-            guard request.size != .lookUp, task.project != nil else { return nil }
+            guard request.size != .lookUp, let project = task.project, !request.isOnMac || project.isMac else { return nil }
             if request.continues { return task }
-            guard request.agent == nil, request.project == nil, let ended = task.ended,
+            guard !project.isMac, request.agent == nil, request.project == nil, let ended = task.ended,
                   (0...600).contains(date.timeIntervalSince(ended)) else { return nil }
             return task
         }
         let agent = request.agent ?? previous?.agent ?? defaultAgent
         var project: Project?
         if request.size != .lookUp {
-            guard !projects.isEmpty else { throw StartError.noProjects }
-            if let spoken = request.project {
+            if request.isOnMac {
+                project = .mac
+            } else if let spoken = request.project {
                 let matches = ProjectIndex.matches(spoken, in: projects)
-                guard matches.count == 1 else { throw StartError.chooseProject(matches.isEmpty ? projects : matches) }
-                project = matches[0]
-            } else if let last = previous?.project ?? tasks.lazy.compactMap(\.project).first, projects.contains(last) {
+                guard matches.count <= 1 else { throw StartError.chooseProject(matches) }
+                // The agent looks for one that Vox did not find.
+                project = matches.first ?? .mac
+            } else if let last = previous?.project ?? tasks.lazy.compactMap(\.project).first(where: { !$0.isMac }), last.isMac || projects.contains(last) {
                 project = last
             } else if projects.count == 1, previous == nil {
                 project = projects[0]
+            } else if projects.isEmpty {
+                project = .mac
             } else { throw StartError.chooseProject(projects) }
         }
 

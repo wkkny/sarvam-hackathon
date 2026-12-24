@@ -4,8 +4,10 @@ import VoxCore
 // Agent tasks in the user's language, for the pill and the Tasks page.
 
 extension AgentTask {
-    /// The project, or the agent's name for a look up on the internet.
-    var place: String { project?.name ?? agent.title }
+    /// Nil when it is not about a project.
+    var projectName: String? { project.flatMap { $0.isMac ? nil : $0.name } }
+    var place: String { projectName ?? agent.title }
+    var byline: String { projectName.map { "\(agent.title) · \($0)" } ?? agent.title }
 
     /// What it is doing now, or how it ended.
     var status: String {

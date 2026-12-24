@@ -4,7 +4,7 @@ import VoxCore
 /// Gives an agent real work and prints everything it does. Vox's own rules decide what it may do, and `yes` or `no` answers the rest.
 func runTask(_ arguments: [String]) async {
     guard arguments.count >= 4, let agent = CodingAgent(rawValue: arguments[0]), let size = JobSize(rawValue: arguments[2]) else { return print("See the usage in main.swift") }
-    let project = Project(folder: URL(filePath: arguments[1]))
+    let project = arguments[1] == "mac" ? Project.mac : Project(folder: URL(filePath: arguments[1]))
     let model = arguments.first { $0.hasPrefix("model=") }.map { String($0.dropFirst(6)) }
     let saysYes = arguments.contains("yes"), start = ContinuousClock.now
     func log(_ text: String) { print(String(format: "%5.1f ", (ContinuousClock.now - start) / .seconds(1)) + text) }

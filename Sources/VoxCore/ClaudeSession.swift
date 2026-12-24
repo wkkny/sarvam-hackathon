@@ -11,7 +11,7 @@ actor ClaudeSession: AgentSession {
     static func open(_ job: AgentJob) async throws -> ClaudeSession {
         guard let command = await CodingAgent.claude.find() else { throw AgentFailure.notInstalled }
         let temporary = job.size == .lookUp ? FileManager.default.temporaryDirectory.appending(path: UUID().uuidString) : nil
-        guard let folder = temporary ?? job.project?.folder else { throw AgentFailure.other("Choose a project first") }
+        guard let folder = temporary ?? job.project?.folder else { throw AgentFailure.other("Claude needs a folder") }
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = await CodingAgent.folders.value.joined(separator: ":")
         // Otherwise a `cd` changes what the paths in later commands mean.
@@ -41,14 +41,14 @@ actor ClaudeSession: AgentSession {
         case .big:
             if let model = job.model { args += ["--model", model] }
             // Safe mode disables automatic project instructions along with plugins and hooks.
-            args += ["--append-system-prompt", try AgentPrompt.big(folder, instructions: "CLAUDE.md")]
+            args += ["--append-system-prompt", try AgentPrompt.big(Project(folder: folder), instructions: "CLAUDE.md")]
         case .small, .lookUp:
             // Haiku takes about 7 s to look something up, against 10 s or more for Sonnet. The search itself takes 4 s.
             args += ["--model", job.model ?? (job.size == .lookUp ? "haiku" : "sonnet"), "--effort", "low"]
             if job.size == .lookUp {
                 args += ["--tools", "WebSearch", "--allowedTools", "WebSearch", "--system-prompt", "Search the web once for a current answer, then answer from the results. If they do not settle it, say that in a few words. Give only the answer in one or two short spoken sentences. No links, Markdown, sources, or commentary on the search or tool instructions."]
             } else {
-                args += ["--system-prompt", AgentPrompt.small]
+                args += ["--system-prompt", AgentPrompt.small(Project(folder: folder))]
             }
         }
         if let id = job.sessionID { args += ["--resume", id] }

@@ -6,12 +6,12 @@ public enum PermissionPolicy {
 
     public static func verdict(for request: PermissionRequest, in project: Project) -> Verdict {
         switch request.kind {
-        case .read(let path): return inside(path, project) ? .allow : .ask
+        case .read(let path): return inside(path, project) || project.isMac && isOpenFile(path) ? .allow : .ask
         case .command(let command):
             // Agents often throw away output, which changes nothing.
             let command = plainMessage(command).replacing(/(^| )([12&]?> ?\/dev\/null|2>&1)(?=$|[ ;|&])/) { String($0.output.1) }
             guard let parts = tokenize(command) else { return .askWithClick }
-            if parts.allSatisfy({ looksOnly($0, project) }) { return .allow }
+            if parts.allSatisfy({ looksOnly($0, project) || isPlainFact($0) }) { return .allow }
             return parts.contains(where: sensitive) ? .askWithClick : .ask
         case .edit(let path): return edits(path, project) ? .allow : .ask
         case .network, .other: return .ask
@@ -46,6 +46,40 @@ public enum PermissionPolicy {
         }
         let resolved = url.resolvingSymlinksInPath().path
         return resolved == root ? "" : resolved.hasPrefix(root + "/") ? String(resolved.dropFirst(root.count + 1)) : nil
+    }
+
+    /// A file or folder of the user's own that is not hidden and does not look secret. Only for work on the Mac itself: in a project,
+    /// anything outside it asks.
+    private static func isOpen(_ path: String) -> Bool {
+        let home = URL.homeDirectory.resolvingSymlinksInPath().path
+        guard path == home || path.hasPrefix(home + "/"), let place = place(path, Project(folder: URL(filePath: home))) else { return false }
+        let parts = place.lowercased().split(separator: "/")
+        let secret = ["password", "passwd", "secret", "credential", "token", "private", "wallet", "keychain", "id_rsa", ".pem", ".key", ".p12", ".env", "recovery", "backup-code"]
+        return parts.first != "library" && !parts.contains { part in part.hasPrefix(".") || secret.contains { part.contains($0) } }
+    }
+
+    /// Not a folder, because agents search those with everything hidden in them.
+    private static func isOpenFile(_ path: String) -> Bool {
+        var isFolder: ObjCBool = false
+        return isOpen(path) && !(FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) && isFolder.boolValue)
+    }
+
+    /// Whole commands that only tell something about the Mac or the user's own GitHub account.
+    private static let facts: Set<[String]> = Set([
+        "whoami", "id", "id -un", "id -F", "date", "uptime", "hostname", "uname -a", "uname -m", "sw_vers", "sw_vers -productVersion", "df -h", "df -h /", "pmset -g batt", "vm_stat", "memory_pressure",
+        "scutil --get ComputerName", "sysctl -n hw.memsize", "sysctl -n machdep.cpu.brand_string", "ipconfig getifaddr en0", "gh auth status", "gh api user",
+    ].map { $0.split(separator: " ").map(String.init) })
+
+    private static func isPlainFact(_ words: [String]) -> Bool {
+        guard !words.contains(where: { $0.contains(expands) }) else { return false }
+        if facts.contains(words) || words.count == 3 && words.starts(with: ["df", "-h"]) { return true }
+        if words.count == 5, words.starts(with: ["gh", "api", "user"]), ["--jq", "-q"].contains(words[3]) { return true }
+        if words.starts(with: ["git", "config"]), let name = words.last, ["user.name", "user.email", "github.user"].contains(name) {
+            return words[2...].dropLast().allSatisfy { ["--get", "--global"].contains($0) }
+        }
+        // `--web` opens a browser.
+        return words.count > 2 && words[0] == "gh" && ["repo", "pr", "issue", "run", "release"].contains(words[1]) && ["list", "view", "status"].contains(words[2])
+            && !words.contains { $0.hasPrefix("--web") || $0.hasPrefix("-") && !$0.hasPrefix("--") && $0.contains("w") }
     }
 
     private static let options: [String: Set<String>] = [
@@ -111,7 +145,7 @@ public enum PermissionPolicy {
             } else if needsPattern {
                 needsPattern = false
             } else {
-                guard !arg.contains("="), !arg.contains(":"), inside(arg, project) else { return false }
+                guard !arg.contains("="), !arg.contains(":"), inside(arg, project) || project.isMac && !searches && isOpen(arg) else { return false }
             }
         }
         return true
@@ -254,7 +288,12 @@ public enum PermissionPolicy {
                     if c == "$" { guard let next = input.first, next == "_" || next.properties.isAlphabetic else { return nil } }
                     word.append(expands)
                 } else if c == "~" {
-                    guard !word.isEmpty else { return nil }
+                    // Only the user's own home folder, as in `~/dev`.
+                    if word.isEmpty {
+                        guard input.first.map({ $0 == "/" || $0 == " " }) ?? true else { return nil }
+                        word = URL.homeDirectory.path
+                        continue
+                    }
                 } else {
                     guard !"<>`\\(){}!#".unicodeScalars.contains(c) else { return nil }
                 }

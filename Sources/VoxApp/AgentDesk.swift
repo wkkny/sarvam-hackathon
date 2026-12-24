@@ -19,7 +19,8 @@ final class AgentDesk {
     var isBusy: () -> Bool = { false }
     var speak: (_ text: String, _ language: String) -> Void = { _, _ in }
     var stopSpeaking: () -> Void = {}
-    var openProjects: () -> Void = {}
+    /// Code projects on this Mac, the latest used first.
+    var projects: () -> [Project] = { [] }
     var openTask: (AgentTask.ID) -> Void = { _ in }
 
     init(pill: PillPanel, model: AppModel, file: URL? = TaskCenter.history) {
@@ -58,7 +59,7 @@ final class AgentDesk {
         // Work can be asked for even when agents are off for commands.
         let agent = settings.agent ?? settings.installed.first ?? .claude
         do {
-            let id = try center.start(request, defaultAgent: agent, projects: projects ?? model.projects.projects,
+            let id = try center.start(request, defaultAgent: agent, projects: projects ?? self.projects(),
                                       models: settings.agent == agent ? settings.model.map { [agent: $0] } ?? [:] : [:], note: AnswerLanguage.saved.replyNote(for: said ?? request.task) + (said.map { " They said: \($0)" } ?? ""))
             model.tasks = center.tasks
             guard !quietly else { return }
@@ -76,14 +77,13 @@ final class AgentDesk {
                 }
             }))
         } catch {
-            pill.show(.failure(L("Add a project folder first")))
-            openProjects()
+            pill.show(.failure(L("Something went wrong")))
         }
     }
 
     private func carryOn(_ id: AgentTask.ID, _ words: String) {
         guard let task = center.tasks.first(where: { $0.id == id }), let project = task.project else { return }
-        start(.init(task: words, size: .big, agent: task.agent, project: project.name, continues: center.latest?.id == id), projects: [project])
+        start(.init(task: words, size: project.isMac ? task.size : .big, agent: task.agent, project: project.isMac ? nil : project.name, continues: center.latest?.id == id, isOnMac: project.isMac), projects: [project])
     }
 
     func control(_ command: TaskCommand, _ agent: CodingAgent?) {

@@ -57,7 +57,7 @@ The agent only names an action from a fixed list. Vox checks it and carries it o
 1. **Use the installed CLI.** Vox runs the user's own `claude`, `codex` or `opencode`, unmodified. It bundles none of them.
 2. **Vox never handles sign-in.** The user signs in inside the agent, with a subscription or an API key. Vox shows no provider login, asks for no provider key, and never reads or stores a token. This is also what Anthropic's terms require.
 3. **The user decides.** An agent runs no command without a spoken or clicked yes. An unclear reply is not a yes.
-4. **Agents only work in a project the user added.**
+4. **Nobody sets up projects.** Vox finds the git repositories in the home folder by itself. Work that is about the Mac or an account needs none, and starts in an empty folder of Vox's own.
 5. **Same behaviour for every agent.** Differences stay inside one adapter each.
 
 Principle 3 of SPEC.md ("only safe actions") still covers everything Vox does by itself. Work inside a project is done by the agent, under these rules.
@@ -76,7 +76,7 @@ Principle 3 of SPEC.md ("only safe actions") still covers everything Vox does by
 
 **Choosing the agent:** the one named, else the one whose task is being continued, else the default from Settings.
 
-**Choosing the project:** the one named, matched by sound as app names are. Else the project of the task being continued. Else the last one used. If nothing fits, Vox lists the projects to choose from. The pill always shows which project it picked before the work begins.
+**Choosing the project:** the one named, matched by sound as app names are, among the repositories Vox finds, latest used first. Else the project of the task being continued. Else the last one used. If several fit, Vox lists them. If none does, the agent looks for it. Vox looks in Desktop, Documents and Downloads only when the project is nowhere else, because macOS then asks the user.
 
 **Continue or start new:** "aur", "phir", "also", or naming nothing within 10 minutes of a task finishing continues it. Naming a different agent or project starts a new task.
 
@@ -93,7 +93,7 @@ Everything else goes to the agent: a name that is only close, two requests in on
 
 ### The agent decides
 
-The default agent gets the command and a small state: installed apps, the app in front, what is playing, project names, and the latest task. It replies with JSON calls and has no tools of its own in this step. The rules are in `AgentRules.swift`, tested on 97 phrases on 24 Dec.
+The default agent gets the command and a small state: installed apps, the app in front, what is playing, project names, and the latest task. It replies with JSON calls and has no tools of its own in this step. The rules are in `AgentRules.swift`, tested on 106 phrases on 24 Dec.
 
 | Tool | When |
 |---|---|
@@ -105,7 +105,8 @@ The default agent gets the command and a small state: installed apps, the app in
 | `look_up` | A live fact: scores, weather, prices, news. For now Vox opens a browser search, because agents took 7–10 s and could miss the answer. Compare Codex's web search before changing this |
 | `answer` | Something the model already knows that does not change. Never uses the internet |
 | `find_files` | A file on this Mac |
-| `work` | Read or change a project, run something, or anything with several steps. With `size`, and `agent`, `project` and `continues` when said |
+| `work` | Read or change a project, or run something in it. With `size`, and `agent`, `project` and `continues` when said |
+| `use_mac` | Anything else to find out or do on the Mac or in the user's accounts, such as their GitHub username, battery or disk space. No project |
 | `task_control` | `status` or `stop` for a running task |
 | `save_for_later`, `remember_word` | Reminders, and how to spell a name |
 | `ask_user` | A wrong guess would matter and the state does not settle it |
@@ -151,6 +152,8 @@ Vox sends the user's words, plus a short note: the request was spoken, so words 
 | Look things up with a command that cannot change anything, such as `git log` or `rg` | Allowed |
 | Run any other command | **Ask** |
 | Read or change anything outside the project | **Ask** |
+| Work on the Mac itself: read files in the home folder that are not hidden, in Library, or named like a secret | Allowed |
+| Plain facts, such as `gh api user`, `gh pr list`, `df -h`, `git config user.name` | Allowed |
 | Use the network | **Ask** |
 
 Commands that only look are what make small tasks fast. Every agent asks Vox about every command, and Vox allows a short fixed list. Codex also keeps its own sandbox on, so an approved command still has no network and cannot write outside the project. If the sandbox stops a command the user allowed, Vox lets Codex run that same command again without it.
@@ -252,7 +255,6 @@ Every task gets a small MCP server, `vox mcp`, that talks to the running app ove
 
 **Settings**
 - **Agents:** the three, with their status and a switch, a model each, and the default agent.
-- **Projects:** folders the user adds. Adding a folder that holds several projects adds each git repository directly inside it.
 - Each agent has two models: one for small tasks (its fastest by default) and one for big tasks (its own setting by default).
 
 ## 10. Privacy
@@ -269,7 +271,7 @@ Every task gets a small MCP server, `vox mcp`, that talks to the running app ove
 | No agent installed | "Install Claude Code, Codex or OpenCode to do this" |
 | Agent not signed in | "Open Claude Code and sign in" |
 | Usage limit reached | "Claude has reached its limit", with the option to use another agent |
-| No project added | Opens Settings at Projects |
+| No project found | The agent works on the Mac itself, and looks for the project |
 | Agent quit in the middle | "Claude stopped before finishing", with **Continue** |
 | Project has uncommitted changes | Nothing. The agent sees them, and Vox never commits or discards anything itself |
 
@@ -289,7 +291,7 @@ Every task gets a small MCP server, `vox mcp`, that talks to the running app ove
 |---|---|---|
 | 25 Dec | Task engine, small and big tasks with Claude Code, projects, routing, pill row, spoken result | "Claude se bolo…" changes a test project and Vox says what changed |
 | 26 Dec | Voice and click approvals, Codex, OpenCode, follow-ups, stop | The same demo works with all three |
-| 27 Dec | `vox mcp`, Tasks page, Agents and Projects in Settings | An agent asks a question aloud and uses the answer |
+| 27 Dec | `vox mcp`, Tasks page, Agents in Settings | An agent asks a question aloud and uses the answer |
 | 28 Dec | `see_screen`, error states, limits test. Then no new features | The section 12 tests pass |
 | 29 Dec | Test on a clean Mac account, `SKILL.md`, README, demo video | The demo runs five times in a row |
 | 30 Dec | Submit early | Submitted |

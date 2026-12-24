@@ -58,6 +58,8 @@ public struct Site: Equatable, Sendable {
         (Site("Outlook", "outlook.live.com/mail"), "outlook.com,hotmail"), (Site("Slack", "app.slack.com/client"), "slack.com"),
     ]
 
+    static var all: [Site] { known.map(\.site) }
+
     private static let byName: [String: Site] = {
         var table: [String: Site] = [:]
         for (site, names) in known {

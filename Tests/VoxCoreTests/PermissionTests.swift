@@ -9,12 +9,12 @@ private func verdict(_ command: String) -> PermissionPolicy.Verdict {
 @Test(arguments: ["git status --short", "git log --oneline -5", "git diff --stat", "git show HEAD", "ls -la && cat 'two words' | head -n 2; pwd",
                   "rg -n 'foo | bar' Sources | wc -l", "grep \"a;b\" ./file", "cat 'rm'",
                   "git ls-files && cat package.json 2>/dev/null", "ls -la 2>&1 | head -5", "cat a || cat b",
-                  "grep -rn delete Sources", "cat docs/install.md | tail -5", "rg -ni foo", "rg -n \"discount|test\" -g \"!*lock*\" -m 10", "rg 'a: b=.*' Sources", "rg \"foo\\(x\\)$\" Sources", "rg --files -g '*.swift'", "grep -rn -A 3 '../up' .", "git diff HEAD~1", "ls >/dev/null 2>&1", "ls &>/dev/null"])
+                  "grep -rn delete Sources", "gh pr list", "gh pr view 1", "gh api user", "gh api user --jq .login", "git config --global user.name", "whoami", "df -h", "cat docs/install.md | tail -5", "rg -ni foo", "rg -n \"discount|test\" -g \"!*lock*\" -m 10", "rg 'a: b=.*' Sources", "rg \"foo\\(x\\)$\" Sources", "rg --files -g '*.swift'", "grep -rn -A 3 '../up' .", "git diff HEAD~1", "ls >/dev/null 2>&1", "ls &>/dev/null"])
 func allowsLooking(command: String) { #expect(verdict(command) == .allow) }
 
 @Test(arguments: ["ls >out", "ls 2>out", "ls 2>/dev/nullx", "ls >/dev/null2", "pwd 2>\u{a0}/dev/null", "ls\u{a0}-la", "ls &", "ls\npwd", "foo=1 git status", "alias ls=echo", "git -c foo=bar status", "git diff --output=x",
                   "git log --ext-diff", "git show --textconv", "rg --pre foo", "rg --pre=foo", "rg -L foo", "cat /etc/passwd", "cat ~/file",
-                  "cat '../file'", "cat sub/../../file", "ls && swift test", "ls | echo hi", "git st", "find . -exec echo {} +", "echo hi", "cat *", "ls *.swift", "cat $HOME", "cat \"$HOME\"", "tail -f log", "rg foo ../up", "rg foo /etc", "rg -g '*' foo ~/x", "rg $X", "rg x*", "rg --files /etc", "rg -f /etc/passwd", "rg -e a /etc", "cat -A x", "head -n 5 /etc/passwd", "ls -lR"])
+                  "cat '../file'", "cat sub/../../file", "ls && swift test", "ls | echo hi", "git st", "find . -exec echo {} +", "echo hi", "cat *", "ls *.swift", "cat $HOME", "cat \"$HOME\"", "tail -f log", "rg foo ../up", "rg foo /etc", "rg -g '*' foo ~/x", "rg $X", "rg x*", "rg --files /etc", "rg -f /etc/passwd", "rg -e a /etc", "cat -A x", "gh pr view 1 --web", "gh pr list -w", "gh api user -X DELETE", "gh api user/keys", "gh auth status -t", "gh auth token", "git config user.name evil", "git config --global alias.x y", "date 0101", "hostname evil", "head -n 5 /etc/passwd", "ls -lR"])
 func doesNotAutoAllow(command: String) { #expect(verdict(command) != .allow) }
 
 @Test(arguments: ["sudo ls", "chmod +x file", "chown a b", "git push", "git reset --hard HEAD", "git checkout -- .", "git clean -fd",
@@ -35,7 +35,7 @@ func requiresClick(command: String) { #expect(verdict(command) == .askWithClick)
 /// Everyday commands, which a spoken yes is enough for.
 @Test(arguments: ["swift test", "git checkout -b feature", "git switch -c feature", "git commit -m 'Add install button'", "git commit -am \"Remove the old one\"", "yarn test", "yarn build",
                   "mise exec -- swift test", "bundle exec rspec", "pnpm exec tsc", "./scripts/test.sh", "swift build >/dev/null 2>&1", "swift build -c release", "ls *.swift",
-                  "echo \"$HOME\"", "npm run build", "npm test", "gh pr list", "gh pr view 1", "git add -f a", "git pull", "cargo build --release", "docker compose up",
+                  "echo \"$HOME\"", "npm run build", "npm test", "git add -f a", "git pull", "cargo build --release", "docker compose up",
                   "git commit -m \"$(cat <<'EOF'\nInstall it, then delete $(this)\n\nMore\nEOF\n)\""])
 func voiceIsEnough(command: String) { #expect(verdict(command) == .ask) }
 
@@ -47,8 +47,7 @@ func voiceIsEnough(command: String) { #expect(verdict(command) == .ask) }
     try manager.createDirectory(at: folder.appending(path: ".git"), withIntermediateDirectories: true)
     try manager.createSymbolicLink(at: folder.appending(path: "escape"), withDestinationURL: root)
     let project = Project(folder: folder)
-    #expect(ProjectIndex.projects(in: root) == [project])
-    #expect(ProjectIndex.projects(in: folder) == [project])
+    #expect(ProjectIndex.scan(root).map(\.name) == [project.name])
     #expect(ProjectIndex.matches("sarvam hackathon", in: [project]) == [project])
     #expect(ProjectIndex.matches("sarvam hackaton", in: [project]) == [project])
     #expect(ProjectIndex.matches("sa", in: [project]).isEmpty)
@@ -117,4 +116,26 @@ func editsOnlyInsideTheProject(path: String, allowed: Bool) {
     try manager.createSymbolicLink(at: root.appending(path: "hooks"), withDestinationURL: root.appending(path: ".git/hooks"))
     #expect(verdict(.edit(path: "hooks/pre-commit"), in: root) == .ask)
     #expect(verdict(.edit(path: package.path + "/a.swift"), in: package) == .allow)
+}
+
+@Test func findsProjectsByItself() throws {
+    let home = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString), manager = FileManager.default
+    defer { try? manager.removeItem(at: home) }
+    for path in ["dev/shop", "dev/work/api", ".tool/projects/vox", "top", "Library/skip", "Documents/thesis", "dev/shop/vendored", ".hidden/no", "dev/node_modules/no"] {
+        try manager.createDirectory(at: home.appending(path: path + "/.git"), withIntermediateDirectories: true)
+    }
+    #expect(Set(ProjectIndex.scan(home).map(\.name)) == ["shop", "api", "vox", "top"])
+    #expect(Set(ProjectIndex.scan(home, everywhere: true).map(\.name)) == ["shop", "api", "vox", "top", "thesis"])
+}
+
+@Test func onTheMacOnlyPlainFilesAreOpen() {
+    let home = URL.homeDirectory.path
+    func verdict(_ kind: PermissionRequest.Kind) -> PermissionPolicy.Verdict { PermissionPolicy.verdict(for: .init(id: "", kind: kind), in: .mac) }
+    for path in ["/vox-none/notes.txt", "/Documents/vox-none.md"] { #expect(verdict(.read(path: home + path)) == .allow) }
+    for path in ["", "/.ssh/id_ed25519", "/.zshrc", "/Library/Mail/x", "/dev/app/.env", "/dev/passwords.txt", "/dev/server.pem", "/x/../.ssh/a"] { #expect(verdict(.read(path: home + path)) == .ask) }
+    #expect(verdict(.read(path: "/etc/passwd")) == .ask)
+    #expect(verdict(.edit(path: home + "/vox-none/notes.txt")) == .ask)
+    for command in ["ls ~", "ls -la ~/vox-none", "cat ~/vox-none/a.txt", "gh auth status", "sw_vers"] { #expect(verdict(.command(command)) == .allow) }
+    for command in ["cat ~/.netrc", "ls ~/.ssh", "ls ~/Library", "ls ~root", "rg token ~/dev", "grep -r x ~", "cat ~/.zshrc | head -3"] { #expect(verdict(.command(command)) != .allow) }
+    #expect(verdict(.command("rm ~/vox-none/a.txt")) == .askWithClick)
 }

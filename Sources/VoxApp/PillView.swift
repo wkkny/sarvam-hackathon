@@ -86,10 +86,10 @@ struct PillView: View {
         case .hidden: EmptyView()
         case .listening(let isReady): voice(isReady ? model.isDictating ? L("Dictating") : L("Listening") : "", dim: true)
         case .live(let text): voice(text, dim: false)
-        case .result(let kind, let title, let elapsed):
+        case .result(let line, let elapsed):
             HStack(spacing: 10) {
-                Badge(icon: kind.icon, color: kind.pillColor)
-                Text(title).font(Typeface.sans.font(15, weight: 500))
+                ResultBadge(line: line).id(line.text)
+                Text(line.text).font(Typeface.sans.font(15, weight: 500))
                 if let elapsed {
                     Text("\(elapsed / .seconds(1), format: .number.precision(.fractionLength(2))) s")
                         .foregroundStyle(Color.pillQuiet).monospacedDigit()
@@ -141,7 +141,7 @@ struct PillView: View {
         case .hint(let message): Text(message).font(Typeface.sans.font(15, weight: 500)).fixedSize()
         case .failure(let message):
             HStack(spacing: 10) {
-                Badge(icon: "exclamationmark", color: .pillError)
+                ResultBadge(line: .init(kind: .unknown, text: message, isFailure: true)).id(message)
                 Text(message).font(Typeface.sans.font(15, weight: 500))
             }
             .fixedSize()
@@ -378,12 +378,7 @@ private struct Chip: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if let icon = line.icon {
-                Image(nsImage: icon).resizable().frame(width: 22, height: 22)
-            } else {
-                Image(systemName: line.isFailure ? "exclamationmark" : line.kind.icon).font(.system(size: 10, weight: .semibold)).foregroundStyle(.black)
-                    .frame(width: 20, height: 20).background(line.isFailure ? Color.pillError : line.kind.pillColor, in: .circle).padding(1)
-            }
+            ResultBadge(line: line, compact: true).id(line.text)
             Text(line.label ?? line.text).font(Typeface.sans.font(14, weight: 500)).lineLimit(1).truncationMode(.tail)
                 .foregroundStyle(line.isFailure ? Color(nsColor: .init(hex: 0xFFB3B5)) : .white)
         }

@@ -60,6 +60,15 @@ private let plain = """
     Gmail aur Slack kholo|open_site:Gmail,open_app:Slack
     Flipkart pe joote dikhao|open_search:Flipkart
     Gmail mein Zomato wali mail dhundo|open_search:Gmail
+    what is my GitHub username|use_mac:small
+    mera GitHub username kya hai|use_mac:small
+    Can you see my screen?|answer
+    battery kitni bachi hai|use_mac:small
+    mere Mac mein kitni jagah khaali hai|use_mac:small
+    show my open pull requests on GitHub|use_mac/open_search:github
+    Claude se pucho mera IP address kya hai|use_mac:claude
+    my name on git|use_mac
+    Downloads folder saaf kar do|use_mac
     settings mein jana hai|open_app:System Settings
     meeting wala app kholo|open_app:Zoom/ask_user
     votsap aur slek kholo|open_app:WhatsApp,open_app:Slack
@@ -126,7 +135,7 @@ private func show(_ action: Action, _ state: DecisionState, _ command: String) -
     case .lookUp(let query): ("look_up", [query])
     case .answer(let text, let language): ("answer", [text, language ?? "-"])
     case .findFile(let query, let type, let day): ("find_files", [query, type ?? "-", day ?? "-"])
-    case .work(let work): ("work", [work.size.rawValue, work.agent?.rawValue, work.project, work.continues ? "continues" : nil, work.task].compactMap(\.self))
+    case .work(let work): (work.isOnMac ? "use_mac" : "work", [work.size.rawValue, work.agent?.rawValue, work.project, work.continues ? "continues" : nil, work.task].compactMap(\.self))
     case .controlTask(let command, let agent): ("task_control", [command.rawValue, agent?.rawValue].compactMap(\.self))
     case .saveForLater(let text): ("save_for_later", [text])
     case .rememberWord(let word): ("remember_word", [word.text])

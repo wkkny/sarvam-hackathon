@@ -35,8 +35,6 @@ final class AppModel {
     var reading: HistoryItem?
     /// A task, open in place of the Tasks list.
     var openTask: AgentTask.ID?
-    /// Settings should scroll to Projects when it next appears.
-    var goesToProjects = false
     var hasKey: Bool
     var hasElevenLabsKey = KeyStore.elevenLabs.load() != nil
     var micStatus: AVAuthorizationStatus
@@ -46,7 +44,6 @@ final class AppModel {
     let setup: ShortcutSetup
     let dictation: ShortcutSetup
     let pill: PillModel
-    let projects: ProjectStore
     @ObservationIgnored var run: (String) -> Void = { _ in }
     /// Continues a finished task with these words.
     @ObservationIgnored var onContinueTask: (AgentTask.ID, String) -> Void = { _, _ in }
@@ -55,14 +52,13 @@ final class AppModel {
     @ObservationIgnored var onKeyChange: () -> Void = {}
     @ObservationIgnored var askForMicrophone: () -> Void = {}
 
-    init(library: Library, setup: ShortcutSetup, dictation: ShortcutSetup, pill: PillModel, hasKey: Bool, micStatus: AVAuthorizationStatus, projects: ProjectStore = .init()) {
+    init(library: Library, setup: ShortcutSetup, dictation: ShortcutSetup, pill: PillModel, hasKey: Bool, micStatus: AVAuthorizationStatus) {
         self.library = library
         self.setup = setup
         self.dictation = dictation
         setup.other = dictation
         dictation.other = setup
         self.pill = pill
-        self.projects = projects
         self.hasKey = hasKey
         self.micStatus = micStatus
     }
@@ -75,11 +71,6 @@ final class AppModel {
     func show(task: AgentTask.ID) {
         page = .tasks
         openTask = task
-    }
-
-    func showProjects() {
-        page = .settings
-        goesToProjects = true
     }
 
     /// Only fn alone is a problem. With another key, macOS leaves it to Vox.

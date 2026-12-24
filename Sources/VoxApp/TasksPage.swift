@@ -44,7 +44,7 @@ private struct TaskLine: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityLabel([task.request, task.agent.title, task.project?.name, task.status].compactMap(\.self).joined(separator: ", "))
+            .accessibilityLabel([task.request, task.agent.title, task.projectName, task.status].compactMap(\.self).joined(separator: ", "))
             if task.isActive { Button(L("Stop"), action: stop).buttonStyle(.quiet) }
             HStack(spacing: 0) {
                 TaskTime(task: task).frame(width: 60, alignment: .trailing)
@@ -97,7 +97,7 @@ struct TaskPage: View {
                 HStack(spacing: 10) {
                     AgentMark(agent: task.agent)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(task.project.map { "\(task.agent.title) · \($0.name)" } ?? task.agent.title).role(.label).lineLimit(1).truncationMode(.middle)
+                        Text(task.byline).role(.label).lineLimit(1).truncationMode(.middle)
                         facts
                     }
                     Spacer(minLength: 0)
