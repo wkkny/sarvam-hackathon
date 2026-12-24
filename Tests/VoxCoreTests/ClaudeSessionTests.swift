@@ -94,3 +94,11 @@ private extension ClaudeTurn {
     #expect(ClaudeSession.refusal(of: Data(#"{"type":"control_request","request_id":"7","request":{"subtype":"new_thing"}}"#.utf8))?.text.contains(#""request_id":"7""#) == true)
     #expect(ClaudeSession.refusal(of: Data(#"{"type":"system"}"#.utf8)) == nil)
 }
+
+@Test func globPatternsStayInTheProject() {
+    var turn = ClaudeTurn()
+    for (pattern, isPlain) in [("**/*.swift", true), ("../../**", false), ("/etc/*", false)] {
+        guard case .needsPermission(let request)? = turn.line(#"{"type":"control_request","request_id":"\#(pattern)","request":{"subtype":"can_use_tool","tool_name":"Glob","input":{"path":"/repo","pattern":"\#(pattern)"}}}"#).first else { Issue.record("no question"); continue }
+        #expect((request.kind == .read(path: "/repo")) == isPlain)
+    }
+}

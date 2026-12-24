@@ -16,9 +16,6 @@ final class AgentSettings {
         case failed(AgentFailure)
     }
 
-    /// The agents that can take on tasks. The others only work out commands.
-    static let doTasks: Set<CodingAgent> = [.claude]
-
     /// An agent, "off", or nil if the user never chose.
     private var choice = UserDefaults.standard.string(forKey: agentKey)
     private var savedModels: [CodingAgent: String] = [:]
@@ -184,7 +181,6 @@ struct AgentRows: View {
         return HStack(spacing: 10) {
             AgentMark(agent: agent)
             Text(agent.title).role(.label).fixedSize()
-            if status != .notInstalled, !AgentSettings.doTasks.contains(agent) { Text(L("Commands only")).role(.small).foregroundStyle(Color.quiet) }
             Spacer(minLength: 0)
             if agent == settings.agent, ![.notInstalled, .checking, .ready].contains(status) {
                 Button(L("Check")) { settings.verify() }.buttonStyle(.quiet).accessibilityLabel("\(L("Check")), \(agent.title)")

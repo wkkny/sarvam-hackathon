@@ -1,5 +1,6 @@
 // Usage: SARVAM_API_KEY=... voxprobe file.wav "typed command" [...]   (16 kHz mono 16-bit WAV)
 //        voxprobe decide [claude|codex|openCode] [model]   scores what the coding agent makes of each phrase
+//        voxprobe task <claude|codex|openCode> <folder> <small|big> [model=…] [yes|no] "request" ["follow-up"]   does real work there
 // Sends each file at speaking speed and prints the transcript, chosen action and timings. Runs nothing.
 import Foundation
 import os
@@ -7,6 +8,11 @@ import VoxCore
 
 if CommandLine.arguments.dropFirst().first == "decide" {
     await measureDecisions(Array(CommandLine.arguments.dropFirst(2)))
+    exit(0)
+}
+
+if CommandLine.arguments.dropFirst().first == "task" {
+    await runTask(Array(CommandLine.arguments.dropFirst(2)))
     exit(0)
 }
 

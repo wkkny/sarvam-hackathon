@@ -18,7 +18,7 @@ Give real work to Claude Code, Codex or OpenCode by voice, in your own language,
 You speak → Sarvam: text → exact command? ─ yes → Vox does it, no AI (instant)
                                └─ no → agent decides (about 1.1 s)
                                         ├─ action     → Vox does it: app, music, search, file, answer
-                                        ├─ look up    → agent searches the web, Vox says the answer
+                                        ├─ look up    → opens a browser search (for now)
                                         ├─ small task → agent, fast model (about 3–5 s)
                                         └─ big task   → agent, the user's own model (minutes)
                                                             ├─ progress → pill
@@ -101,7 +101,7 @@ The default agent gets the command and a small state: installed apps, the app in
 | `control_media` | Pause, resume, next, previous, when no song is named |
 | `play` | A named song, artist, mood or playlist. In the player named, else Spotify if installed, else YouTube. Videos are YouTube |
 | `open_search` | The user wants to look through results: shopping, videos, places, images, a named site |
-| `look_up` | A live fact to say aloud: scores, weather, prices, news |
+| `look_up` | A live fact: scores, weather, prices, news. For now Vox opens a browser search, because agents took 7–10 s and could miss the answer. Compare Codex's web search before changing this |
 | `answer` | Something the model already knows that does not change. Never uses the internet |
 | `find_files` | A file on this Mac |
 | `work` | Read or change a project, run something, or anything with several steps. With `size`, and `agent`, `project` and `continues` when said |
@@ -152,7 +152,7 @@ Vox sends the user's words, plus a short note: the request was spoken, so words 
 | Read or change anything outside the project | **Ask** |
 | Use the network | **Ask** |
 
-Commands that only look are what make small tasks fast. For Claude Code and OpenCode, Vox allows a short fixed list. For Codex, small tasks run in its read-only sandbox, which blocks changes and network use. That sandbox may still read outside the project, so test that before release.
+Commands that only look are what make small tasks fast. Every agent asks Vox about every command, and Vox allows a short fixed list. Codex also keeps its own sandbox on, so an approved command still has no network and cannot write outside the project. If the sandbox stops a command the user allowed, Vox lets Codex run that same command again without it.
 
 Vox passes these rules to each agent. It never turns on a "skip permissions" mode, and never answers for the user.
 
@@ -164,7 +164,8 @@ Vox passes these rules to each agent. It never turns on a "skip permissions" mod
 
 - **Yes** needs a clear yes from a fixed list per language, with nothing else that changes it. "Haan, lekin pehle commit karo" is not a yes. It is sent to the agent as a no, with those words.
 - **Commands that delete, push, deploy, publish, install, use `sudo`, or download and run something need a click.** Speech recognition once turned silence into "Yes.", so voice is not enough here.
-- "Allow for this task" covers the same command again in the same task. There is no permanent "always allow".
+- A reply with a question mark, such as "Haan?", is not a yes.
+- "Allow for this task" (built in the engine, no button yet) covers the same command again in the same task. There is no permanent "always allow".
 - Unanswered questions wait. The task shows "waiting for you" and nothing runs.
 - These lists catch mistakes, not a hostile agent. The agent's own sandbox stays on as well.
 
@@ -176,14 +177,15 @@ Tested on 24 Dec 2026 with Claude Code 2.1.352, Codex 0.179.0 and OpenCode 2.5.1
 |---|---|---|---|
 | **Start** | `claude -p` with `stream-json` in and out | `codex app-server` | `opencode acp` |
 | **Format** | One JSON object per line | JSON-RPC, one per line | JSON-RPC (Agent Client Protocol) |
-| **Allow edits, ask for commands** | `--permission-mode acceptEdits --permission-prompt-tool stdio` | `sandbox: workspace-write`, `approvalPolicy: untrusted` | `permission: {edit: allow, bash: ask}` in `OPENCODE_CONFIG_CONTENT` |
+| **Ask Vox** | `--permission-mode acceptEdits --permission-prompt-tool stdio` | `sandbox: workspace-write`, `approvalPolicy: untrusted`, `approvalsReviewer: user` | Its own mode, `vox-task`, in `OPENCODE_CONFIG_CONTENT`: `*: deny`, and `ask` for reading, searching, editing and commands |
 | **Asks with** | `control_request`, `can_use_tool` | `item/commandExecution/requestApproval`, `item/fileChange/requestApproval` | `session/request_permission` |
-| **Answer** | `allow`, or `deny` with a message | `accept` or `decline` | the `allow_once` or `reject_once` option |
+| **Answer** | `allow`, or `deny` with a message | `accept` or `decline`, then the user's words with `turn/steer` | `once` or `reject`. A no ends its turn, so Vox sends the user's words as the next prompt |
 | **Continue later** | `--resume <session id>` | `thread/resume` | `session/resume` |
 | **Finished** | `result` | `turn/completed` | reply to `session/prompt` |
 | **Memory while running** | about 130 MB | about 120 MB | about 600 MB |
 
-- **Codex sometimes edits files with a shell command**, which asks for approval. Show it like any other command.
+- **Codex sometimes edits files with a shell command**, which asks for approval. Vox tells it to use its edit tool, and to run commands one at a time.
+- **One change to several files** is a question for each file, and needs a yes to all.
 - **Default models for deciding and small tasks.** The user can change them:
 
 | | Default | Right choice | Time to decide | Small project task |
@@ -196,7 +198,10 @@ Tested on 24 Dec 2026 with Claude Code 2.1.352, Codex 0.179.0 and OpenCode 2.5.1
   Medians, one run per phrase, from 47 models that gave scores. Claude Haiku was quicker (0.9 s, 64/66), but opened the wrong app once and refused to open one. "Fast" versions may use more of a plan; this is not checked.
 - **OpenCode** may use the user's ChatGPT plan, their Claude plan through the installed Claude Code, or any provider key. Vox only shows the models it lists.
 - For big tasks, the agents load the user's own project instructions, such as `CLAUDE.md` and `AGENTS.md`, because this is real work in their project.
-- Any setting in the user's own agent config that allows more than section 6 must not take effect. Check this for each agent before release, as it is **not tested yet**.
+- **Looser settings must not take effect.** Tested on 24 Dec with permissive user and project settings:
+  - **Claude Code:** `--safe-mode` and no setting sources.
+  - **Codex:** the project is marked untrusted for the run, and apps, plugins, hooks, MCP servers, sub-agents and web search are off. This also stops Codex from noting in the user's settings that the project is trusted. **One exception:** commands the user chose to always allow in Codex itself (`~/.codex/rules`) still run without a question. Codex has no way to turn those off here.
+  - **OpenCode:** project settings are off, and the rules of `vox-task` come after the user's own. Vox checks that this mode is on before it sends anything.
 
 ### Adapter
 
@@ -209,7 +214,7 @@ public protocol AgentSession: Sendable {
 }
 ```
 
-The shared types are in `AgentContract.swift`. `CodingAgent` and `LineProcess` are in `CodingAgent.swift`. The rest of Vox never checks which agent it is talking to.
+The shared types are in `AgentContract.swift`. Codex and OpenCode share `RPCSession`, and each has a dialect that says what its messages mean. `CodingAgent` and `LineProcess` are in `CodingAgent.swift`. The rest of Vox never checks which agent it is talking to.
 
 ### Finding and checking them
 
@@ -274,6 +279,7 @@ Every task gets a small MCP server, `vox mcp`, that talks to the running app ove
 - **Limits:** a small test project with a file outside it. For each agent: editing inside works, a command asks, reading outside asks, and permissive user settings change nothing.
 - **Exact commands:** phrases that must match, and near ones that must not: "Slack mat kholo", "Slack kholo aur…", "band karo na yeh wala tab".
 - **Deciding:** the 66 phrases score at least 64 with each default model, plus 20 task phrases in Hinglish, English and Tamil, half small and half big.
+- **By hand:** `voxprobe task codex <folder> small yes "request"` does real work and prints every step.
 - **Speed:** ten small tasks per agent, reporting the median time and tokens. Goal: under 4 s after the transcript.
 
 ## 13. Build order

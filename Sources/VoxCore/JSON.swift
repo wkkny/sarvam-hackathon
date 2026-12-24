@@ -9,9 +9,15 @@ enum JSON: Sendable {
     case array([JSON])
     case object([(String, JSON)])
 
+    private static let encoder = {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = .withoutEscapingSlashes
+        return encoder
+    }()
+
     var text: String {
         switch self {
-        case .string(let value): (try? JSONEncoder().encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
+        case .string(let value): (try? Self.encoder.encode(value)).map { String(decoding: $0, as: UTF8.self) } ?? "\"\""
         case .number(let value): value == value.rounded() ? String(Int(value)) : String(value)
         case .bool(let value): String(value)
         case .null: "null"
@@ -30,4 +36,27 @@ extension JSON: ExpressibleByStringInterpolation, ExpressibleByIntegerLiteral, E
     init(nilLiteral: ()) { self = .null }
     init(arrayLiteral elements: JSON...) { self = .array(elements) }
     init(dictionaryLiteral elements: (String, JSON)...) { self = .object(elements) }
+}
+
+extension JSON {
+    /// From what `JSONSerialization` reads. Nil if a number would change.
+    init?(parsed value: Any) {
+        switch value {
+        case let text as String: self = .string(text)
+        case let number as NSNumber:
+            if CFGetTypeID(number) == CFBooleanGetTypeID() { self = .bool(number.boolValue) }
+            else if Int(exactly: number.doubleValue) != nil || number.doubleValue.rounded() != number.doubleValue { self = .number(number.doubleValue) }
+            else { return nil }
+        case is NSNull: self = .null
+        case let array as [Any]:
+            let items = array.compactMap(JSON.init(parsed:))
+            guard items.count == array.count else { return nil }
+            self = .array(items)
+        case let object as [String: Any]:
+            let fields = object.compactMapValues(JSON.init(parsed:))
+            guard fields.count == object.count else { return nil }
+            self = .object(Array(fields))
+        default: return nil
+        }
+    }
 }

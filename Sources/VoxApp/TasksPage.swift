@@ -83,6 +83,8 @@ struct TaskPage: View {
     let task: AgentTask
     @State private var next = ""
     @State private var problem: String?
+    /// When the question now shown appeared.
+    @State private var asked = Date.now
 
     private struct Line<Value>: Identifiable { let id: Int, value: Value }
     private func lines<Value>(_ values: [Value]) -> [Line<Value>] { values.enumerated().map { .init(id: $0, value: $1) } }
@@ -157,11 +159,16 @@ struct TaskPage: View {
                     .padding(10).frame(maxWidth: .infinity, alignment: .leading).background(Color.wash, in: .rect(cornerRadius: 6))
                 if let reason = question.reason, !reason.isEmpty { Text(reason).role(.small).foregroundStyle(Color.quiet) }
                 HStack(spacing: 8) {
-                    Button(L("Allow")) { model.pill.onAnswerPermission(task.id, question, true) }.buttonStyle(.primary)
+                    Button(L("Allow")) {
+                        // The second click of a double-click could answer the next question, which nobody has read.
+                        if Date.now.timeIntervalSince(asked) > 0.5 { model.pill.onAnswerPermission(task.id, question, true) }
+                    }.buttonStyle(.primary)
                     Button(L("Don't allow")) { model.pill.onAnswerPermission(task.id, question, false) }.buttonStyle(.secondary)
                 }
             }
         }
+        .onAppear { asked = .now }
+        .id(question.id)
     }
 
     private var words: String { next.trimmingCharacters(in: .whitespacesAndNewlines) }

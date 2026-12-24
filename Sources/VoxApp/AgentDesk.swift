@@ -55,9 +55,8 @@ final class AgentDesk {
     /// `said` is what the user said, when `request` puts it another way.
     func start(_ request: WorkRequest, said: String? = nil, projects: [Project]? = nil, quietly: Bool = false) {
         let settings = AgentSettings.shared
-        if let agent = request.agent, !AgentSettings.doTasks.contains(agent) { return pill.show(.failure(L("%@ can't take tasks yet", agent.title))) }
-        // An agent that can only work out commands leaves the work to Claude Code.
-        let agent = settings.agent.flatMap { AgentSettings.doTasks.contains($0) ? $0 : nil } ?? .claude
+        // Work can be asked for even when agents are off for commands.
+        let agent = settings.agent ?? settings.installed.first ?? .claude
         do {
             let id = try center.start(request, defaultAgent: agent, projects: projects ?? model.projects.projects,
                                       models: settings.agent == agent ? settings.model.map { [agent: $0] } ?? [:] : [:], note: AnswerLanguage.saved.replyNote(for: said ?? request.task) + (said.map { " They said: \($0)" } ?? ""))

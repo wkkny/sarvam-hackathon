@@ -14,6 +14,8 @@ actor ClaudeSession: AgentSession {
         guard let folder = temporary ?? job.project?.folder else { throw AgentFailure.other("Choose a project first") }
         var environment = ProcessInfo.processInfo.environment
         environment["PATH"] = await CodingAgent.folders.value.joined(separator: ":")
+        // Otherwise a `cd` changes what the paths in later commands mean.
+        environment["CLAUDE_BASH_MAINTAIN_PROJECT_WORKING_DIR"] = "1"
         do {
             if let temporary { try FileManager.default.createDirectory(at: temporary, withIntermediateDirectories: false) }
             let process = try LineProcess(command, try arguments(job, folder: folder), environment: environment, folder: folder)
@@ -34,25 +36,19 @@ actor ClaudeSession: AgentSession {
         var args = ["-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
                     "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands", "--safe-mode",
                     "--permission-mode", "acceptEdits", "--permission-prompt-tool", "stdio", "--settings", #"{"permissions":{"ask":["Bash"]}}"#]
-        let note = "The request was spoken, so words may be misheard. Work only in this folder. Finish with one or two plain sentences on what changed and what is left."
         if job.size != .lookUp { args += ["--tools", "Read,Glob,Grep,Edit,Write,Bash"] }
         switch job.size {
         case .big:
             if let model = job.model { args += ["--model", model] }
             // Safe mode disables automatic project instructions along with plugins and hooks.
-            let file = folder.appending(path: "CLAUDE.md")
-            let instructions = (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true ? try String(contentsOf: file, encoding: .utf8) : ""
-            args += ["--append-system-prompt", instructions.isEmpty ? note : "Project CLAUDE.md:\n\(instructions)\n\n\(note)"]
+            args += ["--append-system-prompt", try AgentPrompt.big(folder, instructions: "CLAUDE.md")]
         case .small, .lookUp:
             // Haiku takes about 7 s to look something up, against 10 s or more for Sonnet. The search itself takes 4 s.
             args += ["--model", job.model ?? (job.size == .lookUp ? "haiku" : "sonnet"), "--effort", "low"]
             if job.size == .lookUp {
                 args += ["--tools", "WebSearch", "--allowedTools", "WebSearch", "--system-prompt", "Search the web once for a current answer, then answer from the results. If they do not settle it, say that in a few words. Give only the answer in one or two short spoken sentences. No links, Markdown, sources, or commentary on the search or tool instructions."]
             } else {
-                args += ["--system-prompt", """
-                    You are Vox, a coding assistant the user talks to. The request was spoken, so words may be misheard. Work only in this folder. Use few tool calls, in parallel when possible. \
-                    Your last message is read aloud: at most two short sentences that answer exactly what was asked, in plain words with no Markdown. Leave out anything extra you noticed.
-                    """]
+                args += ["--system-prompt", AgentPrompt.small]
             }
         }
         if let id = job.sessionID { args += ["--resume", id] }
@@ -153,7 +149,7 @@ struct ClaudeTurn {
             return [.started(sessionID: id)]
         case "assistant":
             guard let message = item["message"] as? Object, let content = message["content"] as? [Object] else { return [] }
-            if let error = item["error"] as? String { failure = Self.error(error) }
+            if let error = item["error"] as? String { failure = AgentFailure(text: error) }
             return content.compactMap { block in
                 switch block["type"] as? String {
                 case "thinking": return .activity(.thinking)
@@ -170,7 +166,7 @@ struct ClaudeTurn {
         case "control_request":
             guard let id = item["request_id"] as? String, let request = item["request"] as? Object,
                   request["subtype"] as? String == "can_use_tool", let name = request["tool_name"] as? String,
-                  let input = request["input"] as? Object, let original = JSON(claude: input) else { return [] }
+                  let input = request["input"] as? Object, let original = JSON(parsed: input) else { return [] }
             let question = PermissionRequest(id: id, kind: permission(name, input, original), reason: input["description"] as? String)
             pending[id] = (question, original)
             return [.needsPermission(question)]
@@ -188,7 +184,7 @@ struct ClaudeTurn {
             let outcome: AgentOutcome
             if item["is_error"] as? Bool == true || (item["subtype"] as? String)?.hasPrefix("error") == true {
                 let text = [errors, result, lastMessage].compactMap { $0 }.first { !$0.isEmpty } ?? "Claude failed"
-                outcome = .failed(Self.error(text) ?? failure ?? .other(text))
+                outcome = .failed(AgentFailure(text: text) ?? failure ?? .other(text))
             } else {
                 if let result, !result.isEmpty, result != lastMessage { events.append(.message(message(result))) }
                 outcome = .done
@@ -209,13 +205,6 @@ struct ClaudeTurn {
         return ["type": "control_response", "response": ["subtype": "success", "request_id": .string(request.id), "response": reply]]
     }
 
-    private static func error(_ text: String) -> AgentFailure? {
-        let lower = text.lowercased()
-        if ["authentication_failed", "not logged in", "not signed in", "invalid api key", "/login", "authentication_error"].contains(where: lower.contains) { return .notSignedIn }
-        if ["rate_limit", "rate limit", "usage limit", "hit your limit", "limit reached", "limit_reached", "429"].contains(where: lower.contains) { return .limitReached }
-        return nil
-    }
-
     private func activity(_ name: String, _ input: Object) -> AgentActivity? {
         let file = input["file_path"] as? String ?? ""
         let path = file.hasPrefix(folder) ? String(file.dropFirst(folder.count)) : file
@@ -234,31 +223,11 @@ struct ClaudeTurn {
         if name == "Bash", let command = input["command"] as? String { return .command(command) }
         if name == "Read", let path = input["file_path"] as? String { return .read(path: path) }
         if ["Edit", "Write"].contains(name), let path = input["file_path"] as? String { return .edit(path: path) }
+        // A pattern can lead out of the folder too.
+        if name == "Glob", let pattern = input["pattern"] as? String, pattern.hasPrefix("/") || pattern.contains("..") { return .other(tool: name, input: original.text) }
         if ["Grep", "Glob"].contains(name), let path = input["path"] as? String { return .read(path: path) }
         if name == "WebFetch", let url = input["url"] as? String { return .network(url) }
         if name == "WebSearch", let query = input["query"] as? String { return .network(query) }
         return .other(tool: name, input: original.text)
-    }
-}
-
-private extension JSON {
-    init?(claude value: Any) {
-        switch value {
-        case let text as String: self = .string(text)
-        case let number as NSNumber:
-            if CFGetTypeID(number) == CFBooleanGetTypeID() { self = .bool(number.boolValue) }
-            else if Int(exactly: number.doubleValue) != nil || number.doubleValue.rounded() != number.doubleValue { self = .number(number.doubleValue) }
-            else { return nil }
-        case is NSNull: self = .null
-        case let array as [Any]:
-            let items = array.compactMap(JSON.init(claude:))
-            guard items.count == array.count else { return nil }
-            self = .array(items)
-        case let object as [String: Any]:
-            let fields = object.compactMapValues(JSON.init(claude:))
-            guard fields.count == object.count else { return nil }
-            self = .object(Array(fields))
-        default: return nil
-        }
     }
 }

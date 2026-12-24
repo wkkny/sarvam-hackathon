@@ -510,7 +510,7 @@ final class CommandController {
             NSWorkspace.shared.open(url) ? line : .init(kind: line.kind, text: L("Couldn't open the browser"), isFailure: true)
         }
         switch action {
-        case .webSearch(let query): return search(SearchURL.web(query), .init(kind: .web, text: L("Searched the web"), label: query))
+        case .webSearch(let query), .lookUp(let query): return search(SearchURL.web(query), .init(kind: .web, text: L("Searched the web"), label: query))
         case .siteSearch(let site, let query): return search(SearchURL.site(site, query), .searched(site, query))
         case .rememberWord(let word):
             model.library.add(word)
@@ -519,7 +519,7 @@ final class CommandController {
             model.library.saveForLater(item)
             return .init(kind: .later, text: L("Saved for later"), label: item)
         case .startFocus: return .init(kind: .unknown, text: L("Focus sessions are coming soon"), isFailure: true)
-        case .findFile, .openApp, .answer, .playOnSpotify, .media, .lookUp, .work, .controlTask, .askUser: return .init(kind: .unknown, text: "", isFailure: true)
+        case .findFile, .openApp, .answer, .playOnSpotify, .media, .work, .controlTask, .askUser: return .init(kind: .unknown, text: "", isFailure: true)
         }
     }
 
@@ -583,10 +583,8 @@ final class CommandController {
             finish(.result(.media, line.text, elapsed))
         case .findFile: try await perform([action], missed: 0, transcript: transcript)
         case .startFocus: pill.show(.hint(L("Focus sessions are coming soon")))
-        case .lookUp(let query):
-            // Only Claude Code can look things up so far. Without it, the browser can.
-            guard AgentSettings.shared.installed.contains(.claude) else { return try await perform(.webSearch(query: query), transcript: transcript) }
-            desk.start(.init(task: query, size: .lookUp), said: transcript, quietly: quietly)
+        // An agent takes 7 to 10 seconds to look something up and can miss it, so the browser does it for now.
+        case .lookUp(let query): try await perform(.webSearch(query: query), transcript: transcript)
         case .work(let request): desk.start(request, quietly: quietly)
         case .controlTask(let command, let agent): desk.control(command, agent)
         case .askUser(let question):
@@ -916,7 +914,7 @@ private extension Action {
     /// Takes over the pill, for a task or a question.
     var isForAgents: Bool {
         switch self {
-        case .work, .lookUp, .controlTask, .askUser: true
+        case .work, .controlTask, .askUser: true
         default: false
         }
     }
