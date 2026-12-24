@@ -200,8 +200,11 @@ Turns speech into text where the user is typing. Nothing is routed and nothing r
 - **Shortcut:** default right Option, changed in Settings with the same recorder as the talk shortcut, and can be turned off. It must differ from the talk shortcut, and neither may extend the other. `Control + Option + Space` beside right Option is allowed, because the left keys are free for it. The talk shortcut stays as the user set it, such as `fn`. If it clashes with right Option, dictation starts off.
 - All the rules in 3.1 for holding, `Esc`, a short hold and one recording at a time also apply here.
 - **Left and right:** macOS reports a held right Option as left Option when asked by key code. Vox reads the side from the event flags instead (`ModifierKey.held`).
-- **Text:** exactly what was said, in the language and script Sarvam returns. No translation or rewriting. Line breaks and punctuation are kept as they arrive.
+- **Text:** what was said, in the language and script Sarvam returns. No translation or rewriting. Line breaks and punctuation are kept as they arrive.
+- **Clean-up** (`SpokenText`): before pasting, Vox takes out sounds such as "umm", "uh", "ahh" and "hmm", and words or phrases said twice by accident ("I want to, I want to go"). It runs on the Mac without AI, so it adds no wait. Repeats that mean something stay: "dheere dheere", "kya kya", "very very", numbers and names. In Indian languages only a short list of words counts as an accident, because so many are doubled on purpose. History keeps the cleaned text.
+- **Changes of mind** (`ChangedMind`): "Let's meet Monday, no, Tuesday" is pasted as "Let's meet Tuesday". Only if the text has a word people correct themselves with, such as "no", "sorry", "I mean" or "nahi", Vox asks `sarvam-105b-conversations` what was meant. Its words are never pasted: the result must come from the user's own words, by taking out the mistake and the correcting words, or by moving the correction to where the mistake was. Otherwise, or after 1.5 s, the text is pasted as it was said. On 24 Dec, `voxprobe settle` got 73 and 74 of 77 typed sentences right in two runs, in about 0.1 s each. Two of the misses left the text as it was said. Sarvam limits requests per minute, and past the limit the text is also pasted as said.
 - **Pasting:** put the text on the clipboard, send Command V, then restore what was there before. Restore every type that was on the clipboard, not only text, and only if nothing else has changed it since. Mark the temporary text as transient, so clipboard managers skip it.
+- **Mute while dictating** (Settings, off by default): the Mac's output is muted from key down until the key is released, cancelled or times out. If the output has no mute, its volume goes to 0 and back. Sound the user had already muted stays muted. What was silenced is saved, so it comes back at the next launch if Vox quits unexpectedly. Some outputs, such as many HDMI screens, allow neither, and keep playing. Commands do not mute.
 - **Focus** is read when the text is ready, not at key down. The pill must never take the keyboard.
 - **History** records dictations as their own kind, with an action to copy the text again. It follows the existing "keep history" setting.
 - **Starting something new too soon:** a dictation that has been spoken is still typed first, and what follows waits for it.
@@ -209,7 +212,7 @@ Turns speech into text where the user is typing. Nothing is routed and nothing r
 - **Failure:** if transcription fails, the clipboard is not touched. If pasting fails, the text is copied.
 - **An agent's question** is still answered with the talk shortcut only. Dictation never sends a reply to an agent.
 - **Length:** same 30 second limit as commands for now.
-- **Target:** text appears within 300 ms of the final transcript, and no routing request is sent.
+- **Target:** text appears within 300 ms of the final transcript. No routing request is sent.
 
 ### 3.8 Media controls
 
@@ -519,7 +522,7 @@ Log these times for every command from day one: key down, first microphone audio
 
 ## 8. Privacy
 
-- **Sent to Sarvam:** audio while the shortcut is held, transcripts, app names used as keyterms, the focus goal, and text to be spoken.
+- **Sent to Sarvam:** audio while the shortcut is held, transcripts, dictated text that may hold a correction (also when ElevenLabs does the listening), app names used as keyterms, the focus goal, and text to be spoken.
 - **Sent to ElevenLabs, only if the user picks it:** for speech to text, the audio and keyterms, including the user's words. For text to speech, the text to be spoken.
 - **Sent to the chosen agent's company, unless agents are off:** commands that are not exact, with the names of apps, projects and what is playing. When it has to choose a file, the names, folders and dates of possible files, up to 300. Never what is in them. For tasks, see SPEC-agents.md.
 - **Sent only when the user asks about their screen, and only with "See my screen" on:** one picture of the window in front and any selected text, to the chosen agent. Without an agent, or if it fails, Sarvam gets the window's text instead, read from the picture on the Mac. Vox does not save the picture, but an agent may keep it in its own history, as OpenCode does.

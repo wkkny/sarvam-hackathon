@@ -63,6 +63,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if Rehearsal.isOn { return Rehearsal.start() }
         #endif
+        // If Vox quit unexpectedly while the user was dictating.
+        SystemSound.restore()
         let pill = PillPanel()
         let model = AppModel(library: Library(), setup: setup, dictation: dictation, pill: pill.model, hasKey: KeyStore.sarvam.load() != nil,
                              micStatus: AVCaptureDevice.authorizationStatus(for: .audio))
@@ -101,7 +103,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return .terminateLater
     }
 
-    func applicationWillTerminate(_ notification: Notification) { server?.stop() }
+    func applicationWillTerminate(_ notification: Notification) {
+        server?.stop()
+        SystemSound.restoreNow()
+    }
 
     func show(_ page: AppModel.Page) { window?.show(page) }
 

@@ -3,6 +3,7 @@
 //        voxprobe task <claude|codex|openCode> <folder> <small|big> [model=…] [yes|no] "request" ["follow-up"]   does real work there
 //        voxprobe look <claude|codex|openCode> window.jpg "question" [...]   asks about a picture of a window
 //        SARVAM_API_KEY=... voxprobe look sarvam window.txt "question" [...]   the same, from its text
+//        SARVAM_API_KEY=... voxprobe settle   scores changes of mind in dictation, such as "Monday, no, Tuesday"
 // Sends each file at speaking speed and prints the transcript, chosen action and timings. Runs nothing.
 import Foundation
 import os
@@ -28,6 +29,11 @@ guard let key = ProcessInfo.processInfo.environment["SARVAM_API_KEY"]?.trimmingC
     exit(2)
 }
 let client = SarvamClient(key: key)
+
+if CommandLine.arguments.dropFirst().first == "settle" {
+    await measureSettling(client, Array(CommandLine.arguments.dropFirst(2)))
+    exit(0)
+}
 // VOX_WORDS="Blaxel,standup=Slack" adds the user's own words.
 let words = (ProcessInfo.processInfo.environment["VOX_WORDS"] ?? "").split(separator: ",").compactMap { entry in
     let parts = entry.split(separator: "=", maxSplits: 1).map(String.init)

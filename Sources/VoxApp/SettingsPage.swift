@@ -8,6 +8,7 @@ struct SettingsPage: View {
     @AppStorage(Speaker.agentKey) private var speaksForAgents = true
     @AppStorage(Speaker.key) private var speaksAnswers = true
     @AppStorage(ScreenReader.key) private var looksAtScreen = true
+    @AppStorage(SystemSound.key) private var mutesWhileDictating = false
     @AppStorage(DockIcon.key) private var hidesDockIcon = false
     @State private var hasTool = CommandLineTool.isInstalled
     @State private var toolFailed = false
@@ -27,6 +28,11 @@ struct SettingsPage: View {
             }
             ShortcutSetupView(setup: model.setup)
             ShortcutSetupView(setup: model.dictation)
+            if model.dictation.isOn {
+                ControlRow(name: L("Mute while dictating"), detail: L("Silences your Mac until you let go.")) {
+                    Toggle(L("Mute while dictating"), isOn: $mutesWhileDictating).labelsHidden().toggleStyle(VoxSwitch())
+                }
+            }
             if model.warnsAboutFn { FnNotice() }
             ControlRow(name: L("Theme"), detail: L("Changes this window. The pill is always black.")) {
                 Dropdown(name: L("Theme"), options: Theme.allCases.map { ($0, $0.title) }, selection: Bindable(Look.shared).theme)

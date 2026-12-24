@@ -25,7 +25,7 @@ final class CommandController {
     /// The current command. Starting or cancelling one replaces it, so late results are ignored.
     private var command: Task<Void, Never>?
     private var holdWatch: Task<Void, Never>?
-    private var isRecording = false
+    private var isRecording = false { didSet { if !isRecording { SystemSound.restore() } } }
     /// Which shortcut started the latest recording.
     private var purpose = HoldPurpose.command
     /// The user said the command, so an answer may be spoken too.
@@ -127,6 +127,7 @@ final class CommandController {
         isSpoken = true
         self.purpose = purpose
         pill.model.isDictating = purpose == .dictation
+        if purpose == .dictation, SystemSound.isOn { SystemSound.silence() }
         pill.model.replyingTo = question
         pill.model.answering = approval?.task
         pill.show(.listening(isReady: false))
@@ -139,7 +140,7 @@ final class CommandController {
             onFailure: { [weak self] in Task { @MainActor in self?.fail(VoxError.failed(L("The microphone didn't start"))) } }
         )
         let words = WordBook(model.library.words)
-        // A reply goes back to the agent as it is, and a dictation is typed as it is, so there is nothing to route.
+        // A reply goes back to the agent as it is, and a dictation is typed, so there is nothing to route.
         let router = question == nil && approval == nil && purpose == .command ? GuessingRouter(router: Router(client: client, answersIn: .saved), words: words) : nil
         self.router = router
         let id = UUID()
@@ -161,7 +162,9 @@ final class CommandController {
                 await earlier?.value
                 if purpose == .dictation {
                     try Task.checkCancellation()
-                    await self?.type(words.correct(transcript), from: id)
+                    let text = await ChangedMind(client: client).settle(SpokenText.clean(words.correct(transcript)))
+                    try Task.checkCancellation()
+                    await self?.type(text, from: id)
                 } else if let question {
                     try Task.checkCancellation()
                     self?.reply(words.correct(transcript), to: question)
