@@ -1,8 +1,12 @@
-<img src="assets/icon.svg" width="64" height="64" alt="">
+<div align="center">
+
+<img src="assets/icon.svg" width="80" height="80" alt="">
 
 # Vox
 
 **Hold a key, say what you want in Hindi, Tamil, Hinglish or another Indian language, and your Mac does it.**
+
+</div>
 
 Vox is a Mac app that works on top of whatever you're doing. You don't have to open a browser to look something up, or go and check on a coding agent, so you're less likely to get distracted. It's built with [Sarvam AI](https://www.sarvam.ai) for the [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon), in the "Stop Procrastinating" track.
 
